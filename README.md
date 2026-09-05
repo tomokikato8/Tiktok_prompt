@@ -10,9 +10,9 @@
 
 | ファイル | 役割 |
 |---|---|
-| `daily_prompt.md` | 日次手順。これを起点にする |
+| `daily_prompt.md` | 日次手順。おおもとのプロンプト。これを起点にする |
+| `design.md` | 配信全体の設計。画風・安全表現・5枚構成の正本 |
 | `draw.ps1` | 3人分の抽選。LLMの主観で選ばせないための乱数 |
-| `history.jsonl` | 配信履歴。直近3回との重複判定に使う |
 | `notebook_design_system.md` | 手帳デザイン。周縁5レイヤー方式 |
 | `mbti_notebook_16.md` | MBTI16タイプ・家族構成 → 手帳の書き方 |
 | `face_archetypes_100.md` | 顔レシピ100 |
@@ -22,13 +22,19 @@
 | `highschool_concerns_free_sources.md` | 高校生の悩み90（学年別） |
 | `device_perspective_rules.md` | 端末の描き方 |
 
-設計の正本は Obsidian Vault 側にある。
-`06_Output/tiktok/設計_定期配信_科学的セルフワークの可視化.md`
+Vault側 `06_Output/tiktok/設計_定期配信_科学的セルフワークの可視化.md` は
+リポジトリを指すポインタだけを置いてある。
 
 ## 追跡しないもの
 
-`delivery_*/` `deliveries/` `output*/` `draw_*.json` と画像。
-生成物は約290MBあり、日々増えるためGitでは管理しない。
+管理するのは入力側だけ。生成されたものは入れない。
+
+- 画像（`*.png` `*.jpg`）
+- 生成後のImage2プロンプトと配信本文（`delivery_*/` `deliveries/` `output*/` `*.txt`）
+- 実行時の状態（`draw_*.json` `history.jsonl`）
+
+生成物は約290MBあり日々増える。履歴 `history.jsonl` も毎日書き変わるため、
+ローカル限りの状態として扱う。
 
 ## 安全上の制約
 

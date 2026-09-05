@@ -1,4 +1,0 @@
-{"date":"2026-09-03","run":"regular","works":[6,9,1],"mbti":null,"grades":[3,2,1],"families":null,"clubs":null,"rooms":null,"faces":null,"paper":null,"border":null,"accent":null,"note_type":null,"note":"履歴導入前。email_bodyから復元した部分情報"}
-{"date":"2026-09-04","run":"regular","works":null,"mbti":null,"grades":[2,3,1],"families":null,"clubs":null,"rooms":null,"faces":null,"paper":null,"border":null,"accent":null,"note_type":null,"note":"履歴導入前。12テンプレ方式を使用した回"}
-{"date":"2026-09-05","run":"regular","works":[4,6,9],"mbti":null,"grades":[1,2,3],"families":null,"clubs":null,"rooms":null,"faces":null,"paper":null,"border":null,"accent":null,"note_type":null,"note":"履歴導入前。6と9が09-03と重複"}
-{"date":"2026-09-05","run":"notebook_redo","works":[3,5,8],"mbti":["INFJ","INTP","ESFJ"],"grades":[2,1,3],"families":[11,10,12],"clubs":[11,9,7],"rooms":[39,43,40],"faces":[89,34,12],"paper":null,"border":null,"accent":null,"note_type":null,"note":"レイヤー方式の導入前。外周枠1本・装飾最小で生成"}

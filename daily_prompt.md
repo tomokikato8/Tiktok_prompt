@@ -10,7 +10,7 @@
 
 作業前に必ず次を読む。記憶や要約で代用せず、実ファイルを開く。
 
-- 設計: `C:\Users\tomok\tomoki\tomoki\06_Output\tiktok\設計_定期配信_科学的セルフワークの可視化.md`
+- 設計: `C:\Users\tomok\Documents\Codex\2026-08-07\ti\design.md`
 - 顔: `C:\Users\tomok\Documents\Codex\2026-08-07\ti\face_archetypes_100.md`
 - 家族: 同ディレクトリ `family_compositions_20.md`
 - 部屋: 同 `room_patterns_50.md`

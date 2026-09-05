@@ -1,16 +1,21 @@
-# 生成物は追跡しない（画像でリポジトリが膨らむ）
+# 生成物は追跡しない
+# 画像・生成後のImage2プロンプト・配信本文
 delivery_*/
 deliveries/
 output/
 outputs/
 work/
 sample_*/
-draw_*.json
 *.png
 *.jpg
 *.jpeg
 *.txt
 
-# 正本だけを追跡する:
-#   *.md（カタログ・設計）/ draw.ps1 / history.jsonl / .gitignore
-!history.jsonl
+# 実行時に生まれる状態
+draw_*.json
+history.jsonl
+
+# 追跡するのは入力側だけ:
+#   daily_prompt.md（おおもとのプロンプト）
+#   design.md ＋ カタログ各種
+#   draw.ps1
