@@ -1,0 +1,16 @@
+# 生成物は追跡しない（画像でリポジトリが膨らむ）
+delivery_*/
+deliveries/
+output/
+outputs/
+work/
+sample_*/
+draw_*.json
+*.png
+*.jpg
+*.jpeg
+*.txt
+
+# 正本だけを追跡する:
+#   *.md（カタログ・設計）/ draw.ps1 / history.jsonl / .gitignore
+!history.jsonl
