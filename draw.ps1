@@ -44,7 +44,7 @@ $WORK_NAME = @{
     4='今日のよかった三つ';   5='いい瞬間をもう一回'; 6='大事にしたいもの探し'
     7='好奇心のコンパス';     8='得意の種探し';       9='小さな目標と一週間企画'
     10='起きたこと、思ったこと、別の見方'
-    11='今日はかざるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
+    11='今日はデコるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
 }
 # 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(3回に1回・1人まで)
 $GROUP = @{
@@ -101,6 +101,7 @@ $cGrade   = Draw-Distinct 12 3
 $papers   = Draw-Distinct 8 3
 $borders  = Draw-Distinct 10 3
 $accents  = Draw-Distinct 10 3
+$themes   = Draw-Distinct 50 3
 $rules    = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
 $heads    = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
 $motifs   = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
@@ -136,6 +137,8 @@ for ($i = 0; $i -lt 3; $i++) {
         head         = $heads[$i]
         motif        = $motifs[$i]
         accent       = $accents[$i]
+        theme        = $themes[$i]
+        stickers     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
     }
 }
 
