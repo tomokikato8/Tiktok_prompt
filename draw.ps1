@@ -120,6 +120,22 @@ $vDetail  = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
 $eKind    = Draw-Distinct 30 2
 $eArc     = Draw-Distinct 8 2
 $eBody    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 17 })
+# --- 本人のノート枚数 1-3。MBTI・感情強度・系統で偏らせる。毎回5枚に揃えない ---
+$SHORT = @('ISTP','ESTP','ISFP','ISTJ','ESTJ')
+$LONG  = @('INFP','ENFP','INFJ','ENFJ','INTP')
+function Get-NotePages($mbti, $emo, $grp) {
+    $n = Get-Random -InputObject @(1,1,2,2,3)
+    if ($mbti -in $SHORT) { $n = [Math]::Max(1, $n - 1) }
+    if ($mbti -in $LONG)  { $n = [Math]::Min(3, $n + 1) }
+    # 強い感情は溢れることも、書けなくなることもある。両方向へ振る
+    if ($emo -eq '高') {
+        if ((Get-Random -Minimum 1 -Maximum 3) -eq 1) { $n = [Math]::Max(1, $n - 1) }
+        else { $n = [Math]::Min(3, $n + 1) }
+    }
+    if ($emo -eq '低')    { $n = [Math]::Max(1, $n - 1) }
+    if ($grp -eq 'D')     { $n = [Math]::Min(2, $n) }
+    return $n
+}
 $rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
 $heads    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
 $motifs   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
@@ -168,6 +184,10 @@ for ($i = 0; $i -lt 2; $i++) {
         emotion_kind  = $eKind[$i]
         emotion_body  = $eBody[$i]
         emotion_arc   = $eArc[$i]
+        note_pages    = (Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]])
+        use_emotion_word = ((Get-Random -Minimum 1 -Maximum 4) -ne 1)   # 3回に2回
+        use_body         = ((Get-Random -Minimum 1 -Maximum 3) -eq 1)   # 2回に1回
+        entry_style      = $(if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { '一気書き' } else { '段落あり' })
         stickers     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
     }
 }
