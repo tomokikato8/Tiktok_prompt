@@ -116,13 +116,19 @@ $vTempo   = Draw-Distinct 6 2
 $vDoubt   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
 $vRewrite = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
 $vDetail  = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
+# --- 感情（emotion_profiles.md）。種類と変化は2人で重複させない ---
+$eKind    = Draw-Distinct 30 2
+$eArc     = Draw-Distinct 8 2
+$eBody    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 17 })
 $rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
 $heads    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
 $motifs   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
 
-# --- 感情強度: 高は最大1人 ---
-$emotions = @('低','中') | Sort-Object { Get-Random }
-if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[0] = '高' }
+# --- 感情強度: 中を基本にし、高は最大1人。低ばかりだと文が平板になる ---
+$emotions = @('中','中')
+if ((Get-Random -Minimum 1 -Maximum 3) -eq 1) { $emotions[0] = '高' }   # 1/2で1人が高
+if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[1] = '低' }   # 1/3で1人が低
+$emotions = @($emotions | Sort-Object { Get-Random })
 
 $profiles = @()
 for ($i = 0; $i -lt 2; $i++) {
@@ -159,6 +165,9 @@ for ($i = 0; $i -lt 2; $i++) {
         voice_rewrite = $vRewrite[$i]
         voice_detail  = $vDetail[$i]
         voice_tempo   = $vTempo[$i]
+        emotion_kind  = $eKind[$i]
+        emotion_body  = $eBody[$i]
+        emotion_arc   = $eArc[$i]
         stickers     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
     }
 }
