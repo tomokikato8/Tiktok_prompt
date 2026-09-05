@@ -1,13 +1,15 @@
 ﻿# 3人分の抽選。LLMの主観で選ばず、必ずこのスクリプトの出力を使う。
 # 使い方: powershell -ExecutionPolicy Bypass -File draw.ps1
 
+param([string]$OutputPath)
+
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $histPath = Join-Path $dir 'history.jsonl'
 
 # --- 直近3回の履歴: 回ごとの組み合わせと、直近1回のワーク ---
-$recentSets  = @()   # 各回の3系統をソートして連結した文字列
+$recentSets  = @()   # 各回の2系統をソートして連結した文字列
 $recentWorks = @()   # 直近3回に現れた系統（参考出力用）
 $lastWorks   = @()   # 直近1回の系統。ここだけ重なりを抑える
 if (Test-Path $histPath) {
@@ -74,11 +76,11 @@ for ($try = 0; $try -lt 300; $try++) {
     if ($usePlay) { $cand += Get-Random -InputObject $play }
     $cand += Get-Random -InputObject $bright
     $rest = ($deep + $bright + $other) | Where-Object { $_ -notin $cand }
-    $need = 3 - $cand.Count
+    $need = 2 - $cand.Count
     $cand += @($rest | Sort-Object { Get-Random } | Select-Object -First $need)
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
     if (@($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
-    # 直近3回と同じ3系統の組み合わせは使わない
+    # 直近3回と同じ2系統の組み合わせは使わない
     $key = (($cand | Sort-Object) -join ',')
     if ($key -in $recentSets) { continue }
     # 直近1回との重なりは1系統までに抑える（150回試して駄目なら妥協）
@@ -88,30 +90,30 @@ for ($try = 0; $try -lt 300; $try++) {
 $works = @($cand | Sort-Object { Get-Random })
 
 # --- 各軸を重複なしで抽選 ---
-$grades   = Draw-Distinct 3 3
+$grades   = Draw-Distinct 3 2
 $bmiPool  = @(18.5, 20, 22, 24, 26) | Sort-Object { Get-Random }
 $genders  = @('男子','女子','中性的') | Sort-Object { Get-Random }
-$mbtis    = @($MBTI | Sort-Object { Get-Random } | Select-Object -First 3)
-$faces    = Draw-Distinct 100 3
-$rooms    = Draw-Distinct 50 3
-$families = Draw-Distinct 20 3
-$clubs    = Draw-Distinct 50 3
-$cCommon  = Draw-Distinct 50 3
-$cGrade   = Draw-Distinct 12 3
-$papers   = Draw-Distinct 8 3
-$borders  = Draw-Distinct 10 3
-$accents  = Draw-Distinct 10 3
-$themes   = Draw-Distinct 50 3
-$rules    = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
-$heads    = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
-$motifs   = @(1..3 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
+$mbtis    = @($MBTI | Sort-Object { Get-Random } | Select-Object -First 2)
+$faces    = Draw-Distinct 100 2
+$rooms    = Draw-Distinct 50 2
+$families = Draw-Distinct 20 2
+$clubs    = Draw-Distinct 50 2
+$cCommon  = Draw-Distinct 50 2
+$cGrade   = Draw-Distinct 12 2
+$papers   = Draw-Distinct 8 2
+$borders  = Draw-Distinct 10 2
+$accents  = Draw-Distinct 10 2
+$themes   = Draw-Distinct 50 2
+$rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
+$heads    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
+$motifs   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
 
 # --- 感情強度: 高は最大1人 ---
 $emotions = @('低','中','中') | Sort-Object { Get-Random }
 if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[0] = '高' }
 
 $profiles = @()
-for ($i = 0; $i -lt 3; $i++) {
+for ($i = 0; $i -lt 2; $i++) {
     $g = $grades[$i]
     $profiles += [ordered]@{
         person       = $i + 1
@@ -152,6 +154,6 @@ $out = [ordered]@{
     profiles      = $profiles
 }
 $json = $out | ConvertTo-Json -Depth 5 -Compress
-$outPath = Join-Path $dir ('draw_' + (Get-Date -Format 'yyyy-MM-dd') + '.json')
+$outPath = if ($OutputPath) { $OutputPath } else { Join-Path $dir ('draw_' + (Get-Date -Format 'yyyy-MM-dd') + '.json') }
 [System.IO.File]::WriteAllText($outPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 Write-Output "saved: $outPath"
