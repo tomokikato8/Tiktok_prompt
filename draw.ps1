@@ -35,6 +35,11 @@ $recentWorks = $recentWorks | Sort-Object -Unique
 
 $MBTI = @('ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP',
           'ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ')
+$PRONOUN = @{
+    '男子'   = @('自分','僕','ぼく','俺','オレ','（主語を省く）')
+    '女子'   = @('自分','私','わたし','うち','あたし','（主語を省く）')
+    '中性的' = @('自分','私','わたし','僕','うち','（主語を省く）')
+}
 $NOTE_TYPE = @{
     ISTJ='整理型'; ISFJ='整理型'; INFJ='混合型'; INTJ='図解型'
     ISTP='ラベル型'; ISFP='走り書き型'; INFP='走り書き型'; INTP='図解型'
@@ -104,12 +109,19 @@ $papers   = Draw-Distinct 8 2
 $borders  = Draw-Distinct 10 2
 $accents  = Draw-Distinct 10 2
 $themes   = Draw-Distinct 50 2
+# --- 書き言葉6軸（voice_profiles.md）。一人称・文末・テンポは2人で重複させない ---
+$vPerson  = Draw-Distinct 6 2
+$vEnding  = Draw-Distinct 10 2
+$vTempo   = Draw-Distinct 6 2
+$vDoubt   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
+$vRewrite = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
+$vDetail  = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
 $rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
 $heads    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
 $motifs   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 13 })
 
 # --- 感情強度: 高は最大1人 ---
-$emotions = @('低','中','中') | Sort-Object { Get-Random }
+$emotions = @('低','中') | Sort-Object { Get-Random }
 if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[0] = '高' }
 
 $profiles = @()
@@ -140,6 +152,13 @@ for ($i = 0; $i -lt 2; $i++) {
         motif        = $motifs[$i]
         accent       = $accents[$i]
         theme        = $themes[$i]
+        voice_person  = $vPerson[$i]
+        pronoun       = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
+        voice_ending  = $vEnding[$i]
+        voice_doubt   = $vDoubt[$i]
+        voice_rewrite = $vRewrite[$i]
+        voice_detail  = $vDetail[$i]
+        voice_tempo   = $vTempo[$i]
         stickers     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
     }
 }
