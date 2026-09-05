@@ -56,14 +56,29 @@ $WORK_NAME = @{
 # 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(3回に1回・1人まで)
 # 悩みのカテゴリ -> 番号範囲と候補ワーク（concern_work_map.md）
 $CONCERN_CAT = @(
-    @{ name='学業・勉強';           lo=1;  hi=10; works=@(9,2,10,1) }
+    @{ name='学業・勉強';           lo=1;  hi=10; works=@(9,2,1,7,4) }
     @{ name='進路・将来';           lo=11; hi=20; works=@(6,7,8,10) }
-    @{ name='友人・恋愛・SNS';      lo=21; hi=30; works=@(10,1,3,2) }
-    @{ name='家族・家庭';           lo=31; hi=38; works=@(3,10,1,2) }
-    @{ name='学校・先生・部活動';   lo=39; hi=45; works=@(2,5,10,9) }
-    @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,2,9) }
+    @{ name='友人・恋愛・SNS';      lo=21; hi=30; works=@(10,1,3,2,5) }
+    @{ name='家族・家庭';           lo=31; hi=38; works=@(3,10,1,6) }
+    @{ name='学校・先生・部活動';   lo=39; hi=45; works=@(2,5,10,9,3) }
+    @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,9,6,5) }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
+    # 悩みではない回。everyday_moments_50.md から引く
+    @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,8); source='moments' }
 )
+# ワーク -> 相性のよい悩みカテゴリ（CONCERN_CAT の逆引き）
+$WORK_CAT = @{
+     1 = @('学業・勉強','友人・恋愛・SNS','家族・家庭','デジタル孤独・SNS')
+     2 = @('学業・勉強','友人・恋愛・SNS','学校・先生・部活動')
+     3 = @('友人・恋愛・SNS','家族・家庭','学校・先生・部活動','デジタル孤独・SNS')
+     4 = @('学業・勉強','自分自身・生活リズム','デジタル孤独・SNS','くだらない・笑えた出来事')
+     5 = @('友人・恋愛・SNS','学校・先生・部活動','自分自身・生活リズム','くだらない・笑えた出来事')
+     6 = @('進路・将来','家族・家庭','自分自身・生活リズム')
+     7 = @('学業・勉強','進路・将来','くだらない・笑えた出来事')
+     8 = @('進路・将来','自分自身・生活リズム','くだらない・笑えた出来事')
+     9 = @('学業・勉強','学校・先生・部活動','自分自身・生活リズム')
+    10 = @('進路・将来','友人・恋愛・SNS','家族・家庭','学校・先生・部活動','デジタル孤独・SNS')
+}
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'
     4='B'; 5='B'; 7='B'; 8='B'; 9='B'
@@ -86,22 +101,34 @@ $play   = @(11,12,13)
 $playRecent = @($recentWorks | Where-Object { $_ -in $play }).Count -gt 0
 $usePlay = (-not $playRecent) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
 
-# 悩みを先に決め、そこから必要なワークを選ぶ（concern_work_map.md）
-$works = @(); $concerns = @(); $catNames = @()
+# ワークを均等に引き、そこから相性のよい悩みカテゴリと悩みを決める
+# （悩み起点にすると、カテゴリごとの候補数の差でワークが最大9倍偏るため）
+$allWork = @(1,2,3,4,5,6,7,8,9,10)
+$works = @(); $concerns = @(); $catNames = @(); $sources = @()
 for ($try = 0; $try -lt 400; $try++) {
-    $cand = @(); $concerns = @(); $catNames = @(); $usedCat = @()
+    $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $usedCat = @()
     for ($k = 0; $k -lt 2; $k++) {
         if ($usePlay -and $k -eq 0) {
             $cand     += Get-Random -InputObject $play
             $concerns += 0
             $catNames += '（余白の回・悩みを起点にしない）'
+            $sources  += '(なし)'
             continue
         }
-        $cat = Get-Random -InputObject @($CONCERN_CAT | Where-Object { $_.name -notin $usedCat })
-        $usedCat  += $cat.name
+        # 直近3回に出たワークを避ける。候補が尽きたら全体から引く
+        $freshW = @($allWork | Where-Object { $_ -notin $recentWorks -and $_ -notin $cand })
+        if ($freshW.Count -eq 0) { $freshW = @($allWork | Where-Object { $_ -notin $cand }) }
+        $w = Get-Random -InputObject $freshW
+        $cand += $w
+        # そのワークに合うカテゴリから、2人で重ならないよう選ぶ
+        $catPool = @($WORK_CAT[$w] | Where-Object { $_ -notin $usedCat })
+        if ($catPool.Count -eq 0) { $catPool = $WORK_CAT[$w] }
+        $catName = Get-Random -InputObject $catPool
+        $usedCat  += $catName
+        $catNames += $catName
+        $cat = $CONCERN_CAT | Where-Object { $_.name -eq $catName }
         $concerns += Get-Random -Minimum $cat.lo -Maximum ($cat.hi + 1)
-        $catNames += $cat.name
-        $cand     += Get-Random -InputObject $cat.works
+        $sources  += $(if ($cat.source -eq 'moments') { 'everyday_moments_50.md' } else { 'highschool_concerns_free_sources.md' })
     }
     if (($cand | Sort-Object -Unique).Count -ne 2) { continue }
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
@@ -182,6 +209,8 @@ for ($i = 0; $i -lt 2; $i++) {
         club         = $clubs[$i]
         concern_category = $catNames[$i]
         concern          = $concerns[$i]
+        concern_source   = $sources[$i]
+        stray_line       = ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
         concern_grade    = (50 + ($grades[$i] - 1) * 10 + $cGrade[$i])
         work         = $works[$i]
         work_name    = $WORK_NAME[$works[$i]]
