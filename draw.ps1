@@ -54,6 +54,16 @@ $WORK_NAME = @{
     11='今日はデコるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
 }
 # 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(3回に1回・1人まで)
+# 悩みのカテゴリ -> 番号範囲と候補ワーク（concern_work_map.md）
+$CONCERN_CAT = @(
+    @{ name='学業・勉強';           lo=1;  hi=10; works=@(9,2,10,1) }
+    @{ name='進路・将来';           lo=11; hi=20; works=@(6,7,8,10) }
+    @{ name='友人・恋愛・SNS';      lo=21; hi=30; works=@(10,1,3,2) }
+    @{ name='家族・家庭';           lo=31; hi=38; works=@(3,10,1,2) }
+    @{ name='学校・先生・部活動';   lo=39; hi=45; works=@(2,5,10,9) }
+    @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,2,9) }
+    @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
+)
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'
     4='B'; 5='B'; 7='B'; 8='B'; 9='B'
@@ -76,23 +86,34 @@ $play   = @(11,12,13)
 $playRecent = @($recentWorks | Where-Object { $_ -in $play }).Count -gt 0
 $usePlay = (-not $playRecent) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
 
-for ($try = 0; $try -lt 300; $try++) {
-    $cand = @()
-    if ($usePlay) { $cand += Get-Random -InputObject $play }
-    $cand += Get-Random -InputObject $bright
-    $rest = ($deep + $bright + $other) | Where-Object { $_ -notin $cand }
-    $need = 2 - $cand.Count
-    $cand += @($rest | Sort-Object { Get-Random } | Select-Object -First $need)
+# 悩みを先に決め、そこから必要なワークを選ぶ（concern_work_map.md）
+$works = @(); $concerns = @(); $catNames = @()
+for ($try = 0; $try -lt 400; $try++) {
+    $cand = @(); $concerns = @(); $catNames = @(); $usedCat = @()
+    for ($k = 0; $k -lt 2; $k++) {
+        if ($usePlay -and $k -eq 0) {
+            $cand     += Get-Random -InputObject $play
+            $concerns += 0
+            $catNames += '（余白の回・悩みを起点にしない）'
+            continue
+        }
+        $cat = Get-Random -InputObject @($CONCERN_CAT | Where-Object { $_.name -notin $usedCat })
+        $usedCat  += $cat.name
+        $concerns += Get-Random -Minimum $cat.lo -Maximum ($cat.hi + 1)
+        $catNames += $cat.name
+        $cand     += Get-Random -InputObject $cat.works
+    }
+    if (($cand | Sort-Object -Unique).Count -ne 2) { continue }
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
-    if (@($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
+    if (-not $usePlay -and @($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
     # 直近3回と同じ2系統の組み合わせは使わない
     $key = (($cand | Sort-Object) -join ',')
     if ($key -in $recentSets) { continue }
     # 直近1回との重なりは1系統までに抑える（150回試して駄目なら妥協）
-    if ($try -lt 150 -and @($cand | Where-Object { $_ -in $lastWorks }).Count -gt 1) { continue }
+    if ($try -lt 200 -and @($cand | Where-Object { $_ -in $lastWorks }).Count -gt 1) { continue }
     break
 }
-$works = @($cand | Sort-Object { Get-Random })
+$works = $cand
 
 # --- 各軸を重複なしで抽選 ---
 $grades   = Draw-Distinct 3 2
@@ -103,8 +124,7 @@ $faces    = Draw-Distinct 100 2
 $rooms    = Draw-Distinct 50 2
 $families = Draw-Distinct 20 2
 $clubs    = Draw-Distinct 50 2
-$cCommon  = Draw-Distinct 50 2
-$cGrade   = Draw-Distinct 12 2
+$cGrade   = Draw-Distinct 10 2
 $papers   = Draw-Distinct 8 2
 $borders  = Draw-Distinct 10 2
 $accents  = Draw-Distinct 10 2
@@ -160,8 +180,9 @@ for ($i = 0; $i -lt 2; $i++) {
         room         = $rooms[$i]
         family       = $families[$i]
         club         = $clubs[$i]
-        concern_common = $cCommon[$i]
-        concern_grade  = $cGrade[$i]
+        concern_category = $catNames[$i]
+        concern          = $concerns[$i]
+        concern_grade    = (50 + ($grades[$i] - 1) * 10 + $cGrade[$i])
         work         = $works[$i]
         work_name    = $WORK_NAME[$works[$i]]
         group        = $GROUP[$works[$i]]
