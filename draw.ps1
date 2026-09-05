@@ -6,15 +6,26 @@ $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $histPath = Join-Path $dir 'history.jsonl'
 
-# --- 直近3回で使ったワーク系統を集める ---
-$recentWorks = @()
+# --- 直近3回の履歴: 回ごとの組み合わせと、直近1回のワーク ---
+$recentSets  = @()   # 各回の3系統をソートして連結した文字列
+$recentWorks = @()   # 直近3回に現れた系統（参考出力用）
+$lastWorks   = @()   # 直近1回の系統。ここだけ重なりを抑える
 if (Test-Path $histPath) {
     $lines = Get-Content $histPath -Encoding utf8 | Where-Object { $_.Trim() -ne '' }
-    $tail = $lines | Select-Object -Last 3
+    $tail = @($lines | Select-Object -Last 3)
     foreach ($l in $tail) {
         try {
             $o = $l | ConvertFrom-Json
-            if ($null -ne $o.works) { $recentWorks += $o.works }
+            if ($null -ne $o.works) {
+                $recentSets  += (($o.works | Sort-Object) -join ',')
+                $recentWorks += $o.works
+            }
+        } catch { }
+    }
+    if ($tail.Count -gt 0) {
+        try {
+            $lastObj = $tail[-1] | ConvertFrom-Json
+            if ($null -ne $lastObj.works) { $lastWorks = @($lastObj.works) }
         } catch { }
     }
 }
@@ -32,6 +43,15 @@ $WORK_NAME = @{
     1='考えと少し距離をとる'; 2='自分への友達ことば'; 3='まとまらないまま書く'
     4='今日のよかった三つ';   5='いい瞬間をもう一回'; 6='大事にしたいもの探し'
     7='好奇心のコンパス';     8='得意の種探し';       9='小さな目標と一週間企画'
+    10='起きたこと、思ったこと、別の見方'
+    11='今日はかざるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
+}
+# 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(3回に1回・1人まで)
+$GROUP = @{
+    1='A'; 2='A'; 3='A'; 10='A'
+    4='B'; 5='B'; 7='B'; 8='B'; 9='B'
+    6='C'
+    11='D'; 12='D'; 13='D'
 }
 
 function Draw-Distinct($max, $count) {
@@ -39,20 +59,31 @@ function Draw-Distinct($max, $count) {
     return @($pool | Select-Object -First $count)
 }
 
-# --- ワーク系統: 内省系(1-3)は最大1人、明るい系(4,5,7,8,9)から最低1人 ---
-$deep   = @(1,2,3)
+# --- ワーク系統: A群は最大1人、B群から最低1人、D群は3回に1回だけ1人 ---
+$deep   = @(1,2,3,10)
 $bright = @(4,5,7,8,9)
 $other  = @(6)
+$play   = @(11,12,13)
 
-for ($try = 0; $try -lt 200; $try++) {
+# D群を入れるか（3回に1回）。直近3回でD群が出ていれば今回は入れない。
+$playRecent = @($recentWorks | Where-Object { $_ -in $play }).Count -gt 0
+$usePlay = (-not $playRecent) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
+
+for ($try = 0; $try -lt 300; $try++) {
     $cand = @()
+    if ($usePlay) { $cand += Get-Random -InputObject $play }
     $cand += Get-Random -InputObject $bright
     $rest = ($deep + $bright + $other) | Where-Object { $_ -notin $cand }
-    $cand += @($rest | Sort-Object { Get-Random } | Select-Object -First 2)
-    $deepCount = @($cand | Where-Object { $_ -in $deep }).Count
-    if ($deepCount -gt 1) { continue }
-    $overlap = @($cand | Where-Object { $_ -in $recentWorks }).Count
-    if ($overlap -le 1) { break }
+    $need = 3 - $cand.Count
+    $cand += @($rest | Sort-Object { Get-Random } | Select-Object -First $need)
+    if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
+    if (@($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
+    # 直近3回と同じ3系統の組み合わせは使わない
+    $key = (($cand | Sort-Object) -join ',')
+    if ($key -in $recentSets) { continue }
+    # 直近1回との重なりは1系統までに抑える（150回試して駄目なら妥協）
+    if ($try -lt 150 -and @($cand | Where-Object { $_ -in $lastWorks }).Count -gt 1) { continue }
+    break
 }
 $works = @($cand | Sort-Object { Get-Random })
 
@@ -96,6 +127,7 @@ for ($i = 0; $i -lt 3; $i++) {
         concern_grade  = $cGrade[$i]
         work         = $works[$i]
         work_name    = $WORK_NAME[$works[$i]]
+        group        = $GROUP[$works[$i]]
         note_type    = $NOTE_TYPE[$mbtis[$i]]
         emotion      = $emotions[$i]
         paper        = $papers[$i]
@@ -112,6 +144,8 @@ $out = [ordered]@{
     run           = 'regular'
     random_method = 'PowerShell Get-Random'
     recent_works  = $recentWorks
+    last_works    = $lastWorks
+    play_included = $usePlay
     profiles      = $profiles
 }
 $json = $out | ConvertTo-Json -Depth 5 -Compress
