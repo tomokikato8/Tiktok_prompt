@@ -12,6 +12,8 @@ $histPath = Join-Path $dir 'history.jsonl'
 $recentSets  = @()   # 各回の2系統をソートして連結した文字列
 $recentWorks = @()   # 直近3回に現れた系統（参考出力用）
 $lastWorks   = @()   # 直近1回の系統。ここだけ重なりを抑える
+$recentConcerns = @() # 直近8回に使った出来事・悩み（"moments:30" 形式。出力用）
+$lastUsed = @{}       # 札ごとの最終使用回。古いものから先に出す
 if (Test-Path $histPath) {
     $lines = Get-Content $histPath -Encoding utf8 | Where-Object { $_.Trim() -ne '' }
     $tail = @($lines | Select-Object -Last 3)
@@ -22,6 +24,20 @@ if (Test-Path $histPath) {
                 $recentSets  += (($o.works | Sort-Object) -join ',')
                 $recentWorks += $o.works
             }
+        } catch { }
+    }
+    $idx = 0
+    foreach ($l in $lines) {
+        try {
+            $o = $l | ConvertFrom-Json
+            if ($null -ne $o.concerns) { foreach ($c in @($o.concerns)) { $lastUsed[$c] = $idx } }
+        } catch { }
+        $idx++
+    }
+    foreach ($l in @($lines | Select-Object -Last 8)) {
+        try {
+            $o = $l | ConvertFrom-Json
+            if ($null -ne $o.concerns) { $recentConcerns += @($o.concerns) }
         } catch { }
     }
     if ($tail.Count -gt 0) {
@@ -64,7 +80,7 @@ $CONCERN_CAT = @(
     @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,9,6,5) }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
     # 悩みではない回。everyday_moments_50.md から引く
-    @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,8); source='moments' }
+    @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,8,11,12,13); source='moments' }
 )
 # ワーク -> 相性のよい悩みカテゴリ（CONCERN_CAT の逆引き）
 $WORK_CAT = @{
@@ -78,12 +94,70 @@ $WORK_CAT = @{
      8 = @('進路・将来','自分自身・生活リズム','くだらない・笑えた出来事')
      9 = @('学業・勉強','学校・先生・部活動','自分自身・生活リズム')
     10 = @('進路・将来','友人・恋愛・SNS','家族・家庭','学校・先生・部活動','デジタル孤独・SNS')
+    11 = @('くだらない・笑えた出来事')
+    12 = @('くだらない・笑えた出来事')
+    13 = @('くだらない・笑えた出来事')
 }
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'
     4='B'; 5='B'; 7='B'; 8='B'; 9='B'
     6='C'
     11='D'; 12='D'; 13='D'
+}
+
+# --- 出来事の性質（everyday_moments_50.md の【タグ】）。噛み合う札だけを箱に入れる ---
+$MOMENT_KIND = @{}
+foreach ($i in 3,6,7,15,21,26,27,42,44,46)                                 { $MOMENT_KIND[$i] = '発見' }
+foreach ($i in 1,2,8,9,10,13,14,17,23,24,29,31,33,36,37,38,39,45,47,48,49) { $MOMENT_KIND[$i] = '笑い' }
+foreach ($i in 4,5,11,20,25,34,50)                                         { $MOMENT_KIND[$i] = '温かい' }
+foreach ($i in 12,16,18,19,22,28,30,32,35,40,41,43)                        { $MOMENT_KIND[$i] = '無' }
+# ワーク -> 受け取れる出来事の性質。ワークが増えたらここへ1行足す
+$WORK_MOMENT = @{
+     4 = @('温かい','笑い')
+     5 = @('笑い','温かい')
+     7 = @('発見')
+     8 = @('発見')
+    11 = @('無'); 12 = @('無'); 13 = @('無')
+}
+
+# --- 最終使用が古い順に並べ、古い側の1/3から引く。未使用が最優先、同順位は乱数で崩す ---
+# 「直近N回を避ける」方式は、札1件あたりの確率が小さいと窓に入らず効かない。
+# 候補が空にならないので、詰まらせるためのフォールバックも要らない。
+function Select-Fresh($pool, $prefix) {
+    $ranked = @($pool | Sort-Object `
+        @{ Expression = { if ($lastUsed.ContainsKey($prefix + $_)) { $lastUsed[$prefix + $_] } else { -1 } } }, `
+        @{ Expression = { Get-Random } })
+    $take = [Math]::Max(1, [int][Math]::Ceiling($ranked.Count / 3.0))
+    return (Get-Random -InputObject @($ranked | Select-Object -First $take))
+}
+# --- カテゴリは、そのワークから実際に引ける札の数に比例した重みで選ぶ ---
+# 等確率で選ぶと、5件のカテゴリと28件のカテゴリが同じ重みになり、
+# 件数の少ないカテゴリの札ばかりが何度も出る。
+function Get-CatSize($catName, $work) {
+    $c = $CONCERN_CAT | Where-Object { $_.name -eq $catName }
+    if ($c.source -eq 'moments') {
+        $kinds = $WORK_MOMENT[$work]
+        return @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in $kinds }).Count
+    }
+    return ($c.hi - $c.lo + 1)
+}
+function Select-Category($catPool, $work) {
+    $bag = @()
+    foreach ($cn in $catPool) {
+        $size = Get-CatSize $cn $work
+        for ($j = 0; $j -lt $size; $j++) { $bag += $cn }
+    }
+    if ($bag.Count -eq 0) { $bag = @($catPool) }
+    return (Get-Random -InputObject $bag)
+}
+function Draw-Moment($work) {
+    $kinds = $WORK_MOMENT[$work]
+    $pool  = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in $kinds } | Sort-Object)
+    if ($pool.Count -eq 0) { $pool = @(1..50) }
+    return (Select-Fresh $pool 'moments:')
+}
+function Draw-Concern($lo, $hi) {
+    return (Select-Fresh @($lo..$hi) 'concerns:')
 }
 
 function Draw-Distinct($max, $count) {
@@ -109,26 +183,38 @@ for ($try = 0; $try -lt 400; $try++) {
     $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $usedCat = @()
     for ($k = 0; $k -lt 2; $k++) {
         if ($usePlay -and $k -eq 0) {
-            $cand     += Get-Random -InputObject $play
-            $concerns += 0
-            $catNames += '（余白の回・悩みを起点にしない）'
-            $sources  += '(なし)'
+            # 余白の回も出来事は引く。ただし「無」タグのものだけ
+            $w = Get-Random -InputObject $play
+            $cand     += $w
+            $catNames += 'くだらない・笑えた出来事'
+            $usedCat  += 'くだらない・笑えた出来事'
+            $concerns += (Draw-Moment $w)
+            $sources  += 'everyday_moments_50.md'
             continue
         }
-        # 直近3回に出たワークを避ける。候補が尽きたら全体から引く
-        $freshW = @($allWork | Where-Object { $_ -notin $recentWorks -and $_ -notin $cand })
+        # 直近1回に出たワークを避ける。3回分を外すと10種では候補が尽きてB群が全滅する
+        $freshW = @($allWork | Where-Object { $_ -notin $lastWorks -and $_ -notin $cand })
         if ($freshW.Count -eq 0) { $freshW = @($allWork | Where-Object { $_ -notin $cand }) }
+        # B群が1つも残らない除外は制約を満たせない。そのときだけ除外を解く
+        if (-not $usePlay -and @($freshW | Where-Object { $_ -in $bright }).Count -eq 0) {
+            $freshW = @($allWork | Where-Object { $_ -notin $cand })
+        }
         $w = Get-Random -InputObject $freshW
         $cand += $w
         # そのワークに合うカテゴリから、2人で重ならないよう選ぶ
         $catPool = @($WORK_CAT[$w] | Where-Object { $_ -notin $usedCat })
         if ($catPool.Count -eq 0) { $catPool = $WORK_CAT[$w] }
-        $catName = Get-Random -InputObject $catPool
+        $catName = Select-Category $catPool $w
         $usedCat  += $catName
         $catNames += $catName
         $cat = $CONCERN_CAT | Where-Object { $_.name -eq $catName }
-        $concerns += Get-Random -Minimum $cat.lo -Maximum ($cat.hi + 1)
-        $sources  += $(if ($cat.source -eq 'moments') { 'everyday_moments_50.md' } else { 'highschool_concerns_free_sources.md' })
+        if ($cat.source -eq 'moments') {
+            $concerns += (Draw-Moment $w)
+            $sources  += 'everyday_moments_50.md'
+        } else {
+            $concerns += (Draw-Concern $cat.lo $cat.hi)
+            $sources  += 'highschool_concerns_free_sources.md'
+        }
     }
     if (($cand | Sort-Object -Unique).Count -ne 2) { continue }
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
@@ -210,6 +296,8 @@ for ($i = 0; $i -lt 2; $i++) {
         concern_category = $catNames[$i]
         concern          = $concerns[$i]
         concern_source   = $sources[$i]
+        concern_key      = $(if ($sources[$i] -eq 'everyday_moments_50.md') { 'moments:' + $concerns[$i] } else { 'concerns:' + $concerns[$i] })
+        moment_kind      = $(if ($sources[$i] -eq 'everyday_moments_50.md') { $MOMENT_KIND[$concerns[$i]] } else { '' })
         stray_line       = ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
         concern_grade    = (50 + ($grades[$i] - 1) * 10 + $cGrade[$i])
         work         = $works[$i]
@@ -248,6 +336,7 @@ $out = [ordered]@{
     random_method = 'PowerShell Get-Random'
     recent_works  = $recentWorks
     last_works    = $lastWorks
+    recent_concerns = $recentConcerns
     play_included = $usePlay
     profiles      = $profiles
 }
