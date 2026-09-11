@@ -1,4 +1,4 @@
-﻿# 3人分の抽選。LLMの主観で選ばず、必ずこのスクリプトの出力を使う。
+﻿# 2人分の抽選。LLMの主観で選ばず、必ずこのスクリプトの出力を使う。
 # 使い方: powershell -ExecutionPolicy Bypass -File draw.ps1
 
 param([string]$OutputPath)
@@ -14,6 +14,8 @@ $recentWorks = @()   # 直近3回に現れた系統（参考出力用）
 $lastWorks   = @()   # 直近1回の系統。ここだけ重なりを抑える
 $recentConcerns = @() # 直近8回に使った出来事・悩み（"moments:30" 形式。出力用）
 $lastUsed = @{}       # 札ごとの最終使用回。古いものから先に出す
+$workLastUsed = @{}   # ワークごとの最終使用回
+$themeLastUsed = @{}  # 手帳テーマごとの最終使用回
 if (Test-Path $histPath) {
     $lines = Get-Content $histPath -Encoding utf8 | Where-Object { $_.Trim() -ne '' }
     $tail = @($lines | Select-Object -Last 3)
@@ -31,6 +33,8 @@ if (Test-Path $histPath) {
         try {
             $o = $l | ConvertFrom-Json
             if ($null -ne $o.concerns) { foreach ($c in @($o.concerns)) { $lastUsed[$c] = $idx } }
+            if ($null -ne $o.works) { foreach ($w in @($o.works)) { $workLastUsed[[string]$w] = $idx } }
+            if ($null -ne $o.themes) { foreach ($t in @($o.themes)) { $themeLastUsed[[string]$t] = $idx } }
         } catch { }
         $idx++
     }
@@ -62,6 +66,25 @@ $NOTE_TYPE = @{
     ESTP='ラベル型'; ESFP='走り書き型'; ENFP='図解型'; ENTP='図解型'
     ESTJ='整理型'; ESFJ='整理型'; ENFJ='混合型'; ENTJ='整理型'
 }
+# 顔レシピ番号だけでは似た顔を引くため、顔の主要軸を独立抽選する。
+# 2人は各軸で必ず異なる値を持ち、画像生成プロンプトではこちらを優先する。
+$FACE_SHAPE = @('丸顔・柔らかな顎','卵型・均整の取れた顎','面長・細い顎','横幅広め・角のある顎','逆三角形・小さな顎','台形・しっかりした下顎')
+$EYE_SHAPE = @('細い横長','自然な丸型','アーモンド型','縦幅のある楕円型','上まぶたが直線的な切れ長','三日月に近い細い目')
+$EYE_SIZE = @('小さめ','中くらい','やや大きめ')
+$EYE_SPACING = @('やや狭め','標準','やや広め')
+$EYELID = @('一重','奥二重','自然な二重','重めのまぶた')
+$EYE_TAIL = @('少し上向き','ほぼ水平','少し下向き')
+$IRIS_VISIBILITY = @('黒目の見える量が少ない','黒目の見える量が中程度','黒目の見える量がやや多い')
+$BROW_SHAPE = @('太めの直線眉','細めの直線眉','ゆるい弓形眉','眉尻が少し下がる短い眉','濃く短い角度のある眉')
+$NOSE_SHAPE = @('低く丸い鼻先','短くまっすぐな鼻','小さく幅のある丸鼻','鼻先が少し上向き','細い一筆線の鼻')
+$MOUTH_SHAPE = @('横に短い小さな口','横幅のある薄い口','下唇だけ少し丸い口','左右差のある控えめな口角','力の抜けた水平の口')
+$SKIN_TONE = @('明るいニュートラル','明るい黄み寄り','中間の健康的な肌','やや日焼けした肌')
+$HAIR_SILHOUETTE = @('丸いシルエットの短髪','不揃いな短い前髪と短髪','耳にかかる直線的な髪','軽い段のあるショート','毛先がそろったボブ','低い位置で一つ結び','中央分けのミディアム','柔らかくうねる短髪')
+$SMILE_STYLE = @('口角だけがわずかに上がる微笑み','閉じた口が浅く弧を描く微笑み','片側の口角がほんの少し上がる微笑み','頬がわずかに緩む無歯の微笑み')
+
+function Draw-TwoDistinctValues($pool) {
+    return @($pool | Sort-Object { Get-Random } | Select-Object -First 2)
+}
 $WORK_NAME = @{
     1='考えと少し距離をとる'; 2='自分への友達ことば'; 3='まとまらないまま書く'
     4='今日のよかった三つ';   5='いい瞬間をもう一回'; 6='大事にしたいもの探し'
@@ -78,25 +101,21 @@ $CONCERN_CAT = @(
     @{ name='家族・家庭';           lo=31; hi=38; works=@(3,10,1,6) }
     @{ name='学校・先生・部活動';   lo=39; hi=45; works=@(2,5,10,9,3) }
     @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,9,6,5) }
+    @{ name='高校1年テーマ';       lo=51; hi=60; grade=1 }
+    @{ name='高校2年テーマ';       lo=61; hi=70; grade=2 }
+    @{ name='高校3年テーマ';       lo=71; hi=80; grade=3 }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
     # 悩みではない回。everyday_moments_50.md から引く
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,8,11,12,13); source='moments' }
 )
-# ワーク -> 相性のよい悩みカテゴリ（CONCERN_CAT の逆引き）
-$WORK_CAT = @{
-     1 = @('学業・勉強','友人・恋愛・SNS','家族・家庭','デジタル孤独・SNS')
-     2 = @('学業・勉強','友人・恋愛・SNS','学校・先生・部活動')
-     3 = @('友人・恋愛・SNS','家族・家庭','学校・先生・部活動','デジタル孤独・SNS')
-     4 = @('学業・勉強','自分自身・生活リズム','デジタル孤独・SNS','くだらない・笑えた出来事')
-     5 = @('友人・恋愛・SNS','学校・先生・部活動','自分自身・生活リズム','くだらない・笑えた出来事')
-     6 = @('進路・将来','家族・家庭','自分自身・生活リズム')
-     7 = @('学業・勉強','進路・将来','くだらない・笑えた出来事')
-     8 = @('進路・将来','自分自身・生活リズム','くだらない・笑えた出来事')
-     9 = @('学業・勉強','学校・先生・部活動','自分自身・生活リズム')
-    10 = @('進路・将来','友人・恋愛・SNS','家族・家庭','学校・先生・部活動','デジタル孤独・SNS')
-    11 = @('くだらない・笑えた出来事')
-    12 = @('くだらない・笑えた出来事')
-    13 = @('くだらない・笑えた出来事')
+# 学年専用題材は内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
+$GRADE_CONCERN_WORK = @{
+    51=@(1,2,3,10); 52=@(1,2,3,10); 53=@(1,4,10);   54=@(1,2,9,10); 55=@(4,5,9)
+    56=@(2,9,10);   57=@(3,5,10);   58=@(2,3,6,10); 59=@(2,3,5,10); 60=@(1,2,3,10)
+    61=@(1,2,3,10); 62=@(3,5,10);   63=@(6,7,8,10); 64=@(2,6,7,8,9); 65=@(2,8,9)
+    66=@(2,3,6,9,10); 67=@(1,3,10); 68=@(3,5,6);    69=@(5,6,7,9,10); 70=@(1,2,3,8)
+    71=@(1,2,6,9,10); 72=@(2,6,7,10); 73=@(1,2,4,5,10); 74=@(1,3,6,10); 75=@(3,6,9,10)
+    76=@(1,3,6,9,10); 77=@(4,5,6,7,8,9); 78=@(2,3,5,6,10); 79=@(1,3,4,10); 80=@(4,5,6)
 }
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'
@@ -130,34 +149,30 @@ function Select-Fresh($pool, $prefix) {
     $take = [Math]::Max(1, [int][Math]::Ceiling($ranked.Count / 3.0))
     return (Get-Random -InputObject @($ranked | Select-Object -First $take))
 }
-# --- カテゴリは、そのワークから実際に引ける札の数に比例した重みで選ぶ ---
-# 等確率で選ぶと、5件のカテゴリと28件のカテゴリが同じ重みになり、
-# 件数の少ないカテゴリの札ばかりが何度も出る。
-function Get-CatSize($catName, $work) {
-    $c = $CONCERN_CAT | Where-Object { $_.name -eq $catName }
-    if ($c.source -eq 'moments') {
-        $kinds = $WORK_MOMENT[$work]
-        return @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in $kinds }).Count
+function Select-FreshByMap($pool, $usageMap) {
+    $ranked = @($pool | Sort-Object `
+        @{ Expression = { if ($usageMap.ContainsKey([string]$_)) { $usageMap[[string]$_] } else { -1 } } }, `
+        @{ Expression = { Get-Random } })
+    $take = [Math]::Max(1, [int][Math]::Ceiling($ranked.Count / 3.0))
+    return (Get-Random -InputObject @($ranked | Select-Object -First $take))
+}
+
+function Get-ConcernMeta($id) {
+    return ($CONCERN_CAT | Where-Object { $_.source -ne 'moments' -and $id -ge $_.lo -and $id -le $_.hi } | Select-Object -First 1)
+}
+
+function Get-CompatibleWorks($source, $id) {
+    if ($source -eq 'everyday_moments_50.md') {
+        switch ($MOMENT_KIND[$id]) {
+            '発見'   { return @(7,8) }
+            '笑い'   { return @(4,5) }
+            '温かい' { return @(4,5) }
+            '無'     { return @(11,12,13) }
+        }
     }
-    return ($c.hi - $c.lo + 1)
-}
-function Select-Category($catPool, $work) {
-    $bag = @()
-    foreach ($cn in $catPool) {
-        $size = Get-CatSize $cn $work
-        for ($j = 0; $j -lt $size; $j++) { $bag += $cn }
-    }
-    if ($bag.Count -eq 0) { $bag = @($catPool) }
-    return (Get-Random -InputObject $bag)
-}
-function Draw-Moment($work) {
-    $kinds = $WORK_MOMENT[$work]
-    $pool  = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in $kinds } | Sort-Object)
-    if ($pool.Count -eq 0) { $pool = @(1..50) }
-    return (Select-Fresh $pool 'moments:')
-}
-function Draw-Concern($lo, $hi) {
-    return (Select-Fresh @($lo..$hi) 'concerns:')
+    if ($GRADE_CONCERN_WORK.ContainsKey([int]$id)) { return @($GRADE_CONCERN_WORK[[int]$id]) }
+    $meta = Get-ConcernMeta $id
+    return @($meta.works)
 }
 
 function Draw-Distinct($max, $count) {
@@ -165,75 +180,116 @@ function Draw-Distinct($max, $count) {
     return @($pool | Select-Object -First $count)
 }
 
-# --- ワーク系統: A群は最大1人、B群から最低1人、D群は3回に1回だけ1人 ---
+# --- 投稿タイプ → 学年 → 題材 → 相性のよいワーク → 手帳デザイン ---
 $deep   = @(1,2,3,10)
 $bright = @(4,5,7,8,9)
 $other  = @(6)
 $play   = @(11,12,13)
 
-# D群を入れるか（3回に1回）。直近3回でD群が出ていれば今回は入れない。
-$playRecent = @($recentWorks | Where-Object { $_ -in $play }).Count -gt 0
-$usePlay = (-not $playRecent) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
+# 投稿タイプ。手帳回は約3回に1回、最大1人、連続配信にはしない。
+$playLastRun = @($lastWorks | Where-Object { $_ -in $play }).Count -gt 0
+$usePlay = (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
+$postTypes = @('セルフワーク','セルフワーク')
+if ($usePlay) { $postTypes[(Get-Random -Minimum 0 -Maximum 2)] = '手帳を楽しむ' }
 
-# ワークを均等に引き、そこから相性のよい悩みカテゴリと悩みを決める
-# （悩み起点にすると、カテゴリごとの候補数の差でワークが最大9倍偏るため）
-$allWork = @(1,2,3,4,5,6,7,8,9,10)
-$works = @(); $concerns = @(); $catNames = @(); $sources = @()
-for ($try = 0; $try -lt 400; $try++) {
-    $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $usedCat = @()
-    for ($k = 0; $k -lt 2; $k++) {
-        if ($usePlay -and $k -eq 0) {
-            # 余白の回も出来事は引く。ただし「無」タグのものだけ
-            $w = Get-Random -InputObject $play
-            $cand     += $w
-            $catNames += 'くだらない・笑えた出来事'
-            $usedCat  += 'くだらない・笑えた出来事'
-            $concerns += (Draw-Moment $w)
-            $sources  += 'everyday_moments_50.md'
-            continue
-        }
-        # 直近1回に出たワークを避ける。3回分を外すと10種では候補が尽きてB群が全滅する
-        $freshW = @($allWork | Where-Object { $_ -notin $lastWorks -and $_ -notin $cand })
-        if ($freshW.Count -eq 0) { $freshW = @($allWork | Where-Object { $_ -notin $cand }) }
-        # B群が1つも残らない除外は制約を満たせない。そのときだけ除外を解く
-        if (-not $usePlay -and @($freshW | Where-Object { $_ -in $bright }).Count -eq 0) {
-            $freshW = @($allWork | Where-Object { $_ -notin $cand })
-        }
-        $w = Get-Random -InputObject $freshW
-        $cand += $w
-        # そのワークに合うカテゴリから、2人で重ならないよう選ぶ
-        $catPool = @($WORK_CAT[$w] | Where-Object { $_ -notin $usedCat })
-        if ($catPool.Count -eq 0) { $catPool = $WORK_CAT[$w] }
-        $catName = Select-Category $catPool $w
-        $usedCat  += $catName
-        $catNames += $catName
-        $cat = $CONCERN_CAT | Where-Object { $_.name -eq $catName }
-        if ($cat.source -eq 'moments') {
-            $concerns += (Draw-Moment $w)
-            $sources  += 'everyday_moments_50.md'
+# 投稿タイプの次に学年を確定する。同一配信では重複させない。
+$grades = Draw-Distinct 3 2
+
+function Draw-Topic($postType, $grade, $excludeKeys, $requireBright) {
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+        if ($postType -eq '手帳を楽しむ') {
+            $source = 'everyday_moments_50.md'
+            $pool = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -eq '無' })
         } else {
-            $concerns += (Draw-Concern $cat.lo $cat.hi)
-            $sources  += 'highschool_concerns_free_sources.md'
+            $roll = Get-Random -Minimum 1 -Maximum 101
+            if ($roll -le 25) {
+                $source = 'everyday_moments_50.md'
+                $pool = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in @('発見','笑い','温かい') })
+            } elseif ($roll -le 70) {
+                $source = 'highschool_concerns_free_sources.md'
+                $lo = 51 + (($grade - 1) * 10)
+                $pool = @($lo..($lo + 9))
+            } else {
+                $source = 'highschool_concerns_free_sources.md'
+                $pool = @(1..50) + @(81..90)
+            }
+        }
+
+        $prefix = $(if ($source -eq 'everyday_moments_50.md') { 'moments:' } else { 'concerns:' })
+        $pool = @($pool | Where-Object {
+            $key = $prefix + $_
+            if ($key -in $excludeKeys) { return $false }
+            $compatible = @(Get-CompatibleWorks $source $_)
+            if ($requireBright) { return @($compatible | Where-Object { $_ -in $bright }).Count -gt 0 }
+            return $compatible.Count -gt 0
+        })
+        if ($pool.Count -eq 0) { continue }
+        $id = Select-Fresh $pool $prefix
+        $category = $(if ($source -eq 'everyday_moments_50.md') { 'くだらない・笑えた出来事' } else { (Get-ConcernMeta $id).name })
+        return [pscustomobject]@{
+            id = $id
+            source = $source
+            key = $prefix + $id
+            category = $category
+            moment_kind = $(if ($source -eq 'everyday_moments_50.md') { $MOMENT_KIND[$id] } else { '' })
+            compatible_works = @(Get-CompatibleWorks $source $id)
         }
     }
+    throw "題材を抽選できませんでした: postType=$postType grade=$grade requireBright=$requireBright"
+}
+
+$works = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @()
+$drawOk = $false
+for ($try = 0; $try -lt 400; $try++) {
+    $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @()
+    for ($k = 0; $k -lt 2; $k++) {
+        $requireBright = $usePlay -and $postTypes[$k] -eq 'セルフワーク'
+        $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright
+        $availableWorks = @($topic.compatible_works | Where-Object { $_ -notin $cand })
+        if ($availableWorks.Count -eq 0) { break }
+        $w = Select-FreshByMap $availableWorks $workLastUsed
+        $cand += $w
+        $concerns += $topic.id
+        $catNames += $topic.category
+        $sources += $topic.source
+        $momentKinds += $topic.moment_kind
+        $topicKeys += $topic.key
+    }
+    if ($cand.Count -ne 2) { continue }
     if (($cand | Sort-Object -Unique).Count -ne 2) { continue }
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
-    if (-not $usePlay -and @($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
+    if (@($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
+    if ($catNames[0] -eq $catNames[1] -and $catNames[0] -ne 'くだらない・笑えた出来事') { continue }
     # 直近3回と同じ2系統の組み合わせは使わない
     $key = (($cand | Sort-Object) -join ',')
     if ($key -in $recentSets) { continue }
-    # 直近1回との重なりは1系統までに抑える（150回試して駄目なら妥協）
-    if ($try -lt 200 -and @($cand | Where-Object { $_ -in $lastWorks }).Count -gt 1) { continue }
+    $drawOk = $true
     break
 }
 $works = $cand
+# 400回で制約を満たせなかった場合、最後の候補（制約違反）を黙って採用しない
+if (-not $drawOk) {
+    throw '投稿タイプ→学年→題材→ワークの制約を満たす抽選に失敗しました。'
+}
 
 # --- 各軸を重複なしで抽選 ---
-$grades   = Draw-Distinct 3 2
 $bmiPool  = @(18.5, 20, 22, 24, 26) | Sort-Object { Get-Random }
 $genders  = @('男子','女子','中性的') | Sort-Object { Get-Random }
 $mbtis    = @($MBTI | Sort-Object { Get-Random } | Select-Object -First 2)
 $faces    = Draw-Distinct 100 2
+$faceShapes = @(Draw-TwoDistinctValues $FACE_SHAPE)
+$eyeShapes = @(Draw-TwoDistinctValues $EYE_SHAPE)
+$eyeSizes = @(Draw-TwoDistinctValues $EYE_SIZE)
+$eyeSpacings = @(Draw-TwoDistinctValues $EYE_SPACING)
+$eyelids = @(Draw-TwoDistinctValues $EYELID)
+$eyeTails = @(Draw-TwoDistinctValues $EYE_TAIL)
+$irisVisibilities = @(Draw-TwoDistinctValues $IRIS_VISIBILITY)
+$browShapes = @(Draw-TwoDistinctValues $BROW_SHAPE)
+$noseShapes = @(Draw-TwoDistinctValues $NOSE_SHAPE)
+$mouthShapes = @(Draw-TwoDistinctValues $MOUTH_SHAPE)
+$skinTones = @(Draw-TwoDistinctValues $SKIN_TONE)
+$hairSilhouettes = @(Draw-TwoDistinctValues $HAIR_SILHOUETTE)
+$smileStyles = @(Draw-TwoDistinctValues $SMILE_STYLE)
 $rooms    = Draw-Distinct 50 2
 $families = Draw-Distinct 20 2
 $clubs    = Draw-Distinct 50 2
@@ -241,7 +297,11 @@ $cGrade   = Draw-Distinct 10 2
 $papers   = Draw-Distinct 8 2
 $borders  = Draw-Distinct 10 2
 $accents  = Draw-Distinct 10 2
-$themes   = Draw-Distinct 50 2
+$themes = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $themePool = @(1..50 | Where-Object { $_ -notin $themes })
+    $themes += (Select-FreshByMap $themePool $themeLastUsed)
+}
 # --- 書き言葉6軸（voice_profiles.md）。一人称・文末・テンポは2人で重複させない ---
 $vPerson  = Draw-Distinct 6 2
 $vEnding  = Draw-Distinct 10 2
@@ -253,20 +313,21 @@ $vDetail  = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
 $eKind    = Draw-Distinct 30 2
 $eArc     = Draw-Distinct 8 2
 $eBody    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 17 })
-# --- 本人のノート枚数 1-3。MBTI・感情強度・系統で偏らせる。毎回5枚に揃えない ---
+# --- 本人のノート枚数。通常群2-3、説明のないD群3-4。各人物の画像生成プロンプトを3本以上にする ---
 $SHORT = @('ISTP','ESTP','ISFP','ISTJ','ESTJ')
 $LONG  = @('INFP','ENFP','INFJ','ENFJ','INTP')
 function Get-NotePages($mbti, $emo, $grp) {
-    $n = Get-Random -InputObject @(1,1,2,2,3)
-    if ($mbti -in $SHORT) { $n = [Math]::Max(1, $n - 1) }
+    $n = Get-Random -InputObject @(2,2,2,3,3)
+    if ($mbti -in $SHORT) { $n = [Math]::Max(2, $n - 1) }
     if ($mbti -in $LONG)  { $n = [Math]::Min(3, $n + 1) }
     # 強い感情は溢れることも、書けなくなることもある。両方向へ振る
     if ($emo -eq '高') {
-        if ((Get-Random -Minimum 1 -Maximum 3) -eq 1) { $n = [Math]::Max(1, $n - 1) }
+        if ((Get-Random -Minimum 1 -Maximum 3) -eq 1) { $n = [Math]::Max(2, $n - 1) }
         else { $n = [Math]::Min(3, $n + 1) }
     }
-    if ($emo -eq '低')    { $n = [Math]::Max(1, $n - 1) }
-    if ($grp -eq 'D')     { $n = [Math]::Min(2, $n) }
+    if ($emo -eq '低')    { $n = [Math]::Max(2, $n - 1) }
+    # D群には説明ページがないため、本人ノートを1枚足してプロンプト総数を3-4本に保つ。
+    if ($grp -eq 'D')     { $n = $n + 1 }
     return $n
 }
 $rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
@@ -284,12 +345,26 @@ for ($i = 0; $i -lt 2; $i++) {
     $g = $grades[$i]
     $profiles += [ordered]@{
         person       = $i + 1
+        post_type    = $postTypes[$i]
         grade        = $g
         age          = 15 + $g
         gender       = $genders[$i]
         mbti         = $mbtis[$i]
         bmi_internal = $bmiPool[$i]
         face         = $faces[$i]
+        face_shape   = $faceShapes[$i]
+        eye_shape    = $eyeShapes[$i]
+        eye_size     = $eyeSizes[$i]
+        eye_spacing  = $eyeSpacings[$i]
+        eyelid       = $eyelids[$i]
+        eye_tail     = $eyeTails[$i]
+        iris_visibility = $irisVisibilities[$i]
+        brow_shape   = $browShapes[$i]
+        nose_shape   = $noseShapes[$i]
+        mouth_shape  = $mouthShapes[$i]
+        skin_tone    = $skinTones[$i]
+        hair_silhouette = $hairSilhouettes[$i]
+        smile_style  = $smileStyles[$i]
         room         = $rooms[$i]
         family       = $families[$i]
         club         = $clubs[$i]
@@ -297,7 +372,7 @@ for ($i = 0; $i -lt 2; $i++) {
         concern          = $concerns[$i]
         concern_source   = $sources[$i]
         concern_key      = $(if ($sources[$i] -eq 'everyday_moments_50.md') { 'moments:' + $concerns[$i] } else { 'concerns:' + $concerns[$i] })
-        moment_kind      = $(if ($sources[$i] -eq 'everyday_moments_50.md') { $MOMENT_KIND[$concerns[$i]] } else { '' })
+        moment_kind      = $momentKinds[$i]
         stray_line       = ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
         concern_grade    = (50 + ($grades[$i] - 1) * 10 + $cGrade[$i])
         work         = $works[$i]
@@ -334,6 +409,7 @@ $out = [ordered]@{
     date          = (Get-Date -Format 'yyyy-MM-dd')
     run           = 'regular'
     random_method = 'PowerShell Get-Random'
+    selection_order = @('post_type','grade','topic','work','notebook_theme')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns
