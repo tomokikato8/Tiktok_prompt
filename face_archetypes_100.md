@@ -4,9 +4,9 @@
 
 ## 構造化した顔軸を優先する
 
-`draw.ps1` が出力する `face_shape`、`eye_shape`、`eye_size`、`eye_spacing`、`eyelid`、`eye_tail`、`iris_visibility`、`brow_shape`、`nose_shape`、`mouth_shape`、`skin_tone`、`hair_silhouette`、`smile_style` を顔の正本とする。下記100レシピは雰囲気の補助であり、内容が抽選軸と矛盾した場合は抽選軸を優先する。
+年度キャスト台帳（`cast_YYYY.json`）に固定し `draw.ps1` が出力する `face_shape`、`eye_shape`、`eye_size`、`eye_spacing`、`eyelid`、`eye_tail`、`iris_visibility`、`brow_shape`、`nose_shape`、`mouth_shape`、`skin_tone`、`hair_silhouette`、`smile_style` を顔の正本とする。下記100レシピは雰囲気の補助であり、内容が抽選軸と矛盾した場合は抽選軸を優先する。
 
-同一配信の2人は、上記13軸すべてで異なる値を抽選する。とくに輪郭、目の外形、まぶた、黒目の見える量、眉、鼻、口の7軸をプロンプト前半へ一項目ずつ明記する。「自然な目」「普通の顔」「やさしい顔」のような総称で置き換えない。髪型や服だけを変えて別人扱いにしない。
+同一配信の2人は、上記13軸のうち9軸以上が異なる（`draw.ps1` が保証する）。とくに輪郭、目の外形、まぶた、黒目の見える量、眉、鼻、口の7軸をプロンプト前半へ一項目ずつ明記する。「自然な目」「普通の顔」「やさしい顔」のような総称で置き換えない。髪型や服だけを変えて別人扱いにしない。
 
 1. 丸顔、低めの鼻、眠そうな一重、短い黒髪、穏やかな口元。
 2. 面長、太めの眉、奥二重、少し猫背に似合う真面目顔。
