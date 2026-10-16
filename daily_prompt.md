@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File C:\Users\tomok\Documents\Codex\2026-08-
 - 顔・体格は設計ノートの範囲（見た目BMI相当18〜30、極端は低頻度）を守る。
 - 悩みは学年専用テーマを優先し、共通テーマを使う場合もその学年の状況へ具体化する。
 - 家族構成は `mbti_notebook_16.md` の対応表で「書く時間帯・場所・中断の跡」へ翻訳する。
-- MBTIは字の大きさ・筆圧・字間・傾きと記入面の型だけに反映する。補正は最大40%。
+- MBTIの視覚面への反映は字の大きさ・筆圧・字間・傾きと記入面の型とし、その補正は最大40%。文章・ストーリー・感情への反映は `student_expression.md` の「その人が書きそうな文章・ストーリー・感情」に従う。
 - 顔番号は雰囲気の補助とし、抽選結果の13個の顔軸（台帳の固定値）を正本にする。顔レシピと顔軸が矛盾する場合は顔軸を優先する。
 - 各人物のプロンプト前半へ `face_shape`、`eye_shape`、`eye_size`、`eye_spacing`、`eyelid`、`eye_tail`、`iris_visibility`、`brow_shape`、`nose_shape`、`mouth_shape`、`skin_tone`、`hair_silhouette`、`smile_style` を一項目ずつ省略せず明記する。「自然な目」「普通の顔」「やさしい顔」への丸めは禁止。
 - 2人は顔軸が9軸以上異なる組み合わせであることを `draw.ps1` が保証する。生成画像を並べ、輪郭、目の外形、まぶた線、黒目量、眉、鼻、口のうち4軸以上が見た目で明確に違うことを確認する。
