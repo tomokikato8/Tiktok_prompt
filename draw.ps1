@@ -1,12 +1,13 @@
 ﻿# 2人分の抽選。LLMの主観で選ばず、必ずこのスクリプトの出力を使う。
 # 使い方: powershell -ExecutionPolicy Bypass -File draw.ps1
 
-param([string]$OutputPath)
+[CmdletBinding()]
+param([string]$OutputPath, [string]$HistoryPath)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$histPath = Join-Path $dir 'history.jsonl'
+$histPath = if ($HistoryPath) { $HistoryPath } else { Join-Path $dir 'history.jsonl' }
 
 # --- 直近3回の履歴: 回ごとの組み合わせと、直近1回のワーク ---
 $recentSets  = @()   # 各回の2系統をソートして連結した文字列
@@ -16,42 +17,58 @@ $recentConcerns = @() # 直近8回に使った出来事・悩み（"moments:30" 
 $lastUsed = @{}       # 札ごとの最終使用回。古いものから先に出す
 $workLastUsed = @{}   # ワークごとの最終使用回
 $themeLastUsed = @{}  # 手帳テーマごとの最終使用回
+# Read history once. Invalid lines are reported rather than silently losing diversity.
+$history = @()
 if (Test-Path $histPath) {
-    $lines = Get-Content $histPath -Encoding utf8 | Where-Object { $_.Trim() -ne '' }
-    $tail = @($lines | Select-Object -Last 3)
-    foreach ($l in $tail) {
+    $lineNumber = 0
+    foreach ($line in Get-Content $histPath -Encoding utf8) {
+        $lineNumber++
+        if (-not $line.Trim()) { continue }
         try {
-            $o = $l | ConvertFrom-Json
-            if ($null -ne $o.works) {
-                $recentSets  += (($o.works | Sort-Object) -join ',')
-                $recentWorks += $o.works
-            }
-        } catch { }
+            $record = $line | ConvertFrom-Json
+            if ($null -eq $record -or $null -eq $record.works) { throw 'works is missing' }
+            $history += $record
+        } catch { Write-Warning "履歴の $lineNumber 行目を読み込めません。偏りの制御が弱くなる可能性があります。" }
     }
-    $idx = 0
-    foreach ($l in $lines) {
-        try {
-            $o = $l | ConvertFrom-Json
-            if ($null -ne $o.concerns) { foreach ($c in @($o.concerns)) { $lastUsed[$c] = $idx } }
-            if ($null -ne $o.works) { foreach ($w in @($o.works)) { $workLastUsed[[string]$w] = $idx } }
-            if ($null -ne $o.themes) { foreach ($t in @($o.themes)) { $themeLastUsed[[string]$t] = $idx } }
-        } catch { }
-        $idx++
-    }
-    foreach ($l in @($lines | Select-Object -Last 8)) {
-        try {
-            $o = $l | ConvertFrom-Json
-            if ($null -ne $o.concerns) { $recentConcerns += @($o.concerns) }
-        } catch { }
-    }
-    if ($tail.Count -gt 0) {
-        try {
-            $lastObj = $tail[-1] | ConvertFrom-Json
-            if ($null -ne $lastObj.works) { $lastWorks = @($lastObj.works) }
-        } catch { }
+} else { Write-Warning '履歴がありません。初回として抽選します。' }
+$idx = 0
+foreach ($record in $history) {
+    foreach ($c in @($record.concerns)) { if ($null -ne $c) { $lastUsed[[string]$c] = $idx } }
+    foreach ($w in @($record.works)) { if ($null -ne $w) { $workLastUsed[[string]$w] = $idx } }
+    foreach ($t in @($record.themes)) { if ($null -ne $t) { $themeLastUsed[[string]$t] = $idx } }
+    $idx++
+}
+foreach ($record in @($history | Select-Object -Last 3)) {
+    $recentSets += (($record.works | Sort-Object) -join ',')
+    $recentWorks += $record.works
+}
+foreach ($record in @($history | Select-Object -Last 8)) { $recentConcerns += @($record.concerns) }
+if ($history.Count -gt 0) { $lastWorks = @($history[-1].works) }
+$recentWorks = @($recentWorks | Sort-Object -Unique)
+
+# One semantic family per topic. Derive counts from old concerns history too.
+$topicFamily = @{}
+$familyCounts = @{}
+$familyData = Get-Content (Join-Path $dir 'topic_families.json') -Raw -Encoding utf8 | ConvertFrom-Json
+foreach ($family in $familyData.PSObject.Properties) {
+    foreach ($source in @('concerns','moments')) {
+        foreach ($id in @($family.Value.$source)) {
+            $key = $source + ':' + $id
+            if ($topicFamily.ContainsKey($key)) { throw "題材分類が重複しています: $key" }
+            $topicFamily[$key] = $family.Name
+        }
     }
 }
-$recentWorks = $recentWorks | Sort-Object -Unique
+$expectedKeys = @((1..90 | ForEach-Object { "concerns:$_" }) + (1..50 | ForEach-Object { "moments:$_" }))
+if ($topicFamily.Count -ne $expectedKeys.Count) { throw '題材分類の件数が一致しません。' }
+foreach ($key in $expectedKeys) { if (-not $topicFamily.ContainsKey($key)) { throw "題材分類がありません: $key" } }
+foreach ($record in @($history | Select-Object -Last 7)) {
+    foreach ($key in @($record.concerns)) {
+        if ($null -eq $key -or -not $topicFamily.ContainsKey([string]$key)) { continue }
+        $family = $topicFamily[[string]$key]
+        $familyCounts[$family] = 1 + [int]$familyCounts[$family]
+    }
+}
 
 $MBTI = @('ISTJ','ISFJ','INFJ','INTJ','ISTP','ISFP','INFP','INTP',
           'ESTP','ESFP','ENFP','ENTP','ESTJ','ESFJ','ENFJ','ENTJ')
@@ -92,7 +109,7 @@ $WORK_NAME = @{
     10='起きたこと、思ったこと、別の見方'
     11='今日はデコるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
 }
-# 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(3回に1回・1人まで)
+# 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(前回なしの場合1/3・1人まで)
 # 悩みのカテゴリ -> 番号範囲と候補ワーク（concern_work_map.md）
 $CONCERN_CAT = @(
     @{ name='学業・勉強';           lo=1;  hi=10; works=@(9,2,1,7,4) }
@@ -106,7 +123,7 @@ $CONCERN_CAT = @(
     @{ name='高校3年テーマ';       lo=71; hi=80; grade=3 }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
     # 悩みではない回。everyday_moments_50.md から引く
-    @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,8,11,12,13); source='moments' }
+    @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
 # 学年専用題材は内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
 $GRADE_CONCERN_WORK = @{
@@ -130,15 +147,6 @@ foreach ($i in 3,6,7,15,21,26,27,42,44,46)                                 { $MO
 foreach ($i in 1,2,8,9,10,13,14,17,23,24,29,31,33,36,37,38,39,45,47,48,49) { $MOMENT_KIND[$i] = '笑い' }
 foreach ($i in 4,5,11,20,25,34,50)                                         { $MOMENT_KIND[$i] = '温かい' }
 foreach ($i in 12,16,18,19,22,28,30,32,35,40,41,43)                        { $MOMENT_KIND[$i] = '無' }
-# ワーク -> 受け取れる出来事の性質。ワークが増えたらここへ1行足す
-$WORK_MOMENT = @{
-     4 = @('温かい','笑い')
-     5 = @('笑い','温かい')
-     7 = @('発見')
-     8 = @('発見')
-    11 = @('無'); 12 = @('無'); 13 = @('無')
-}
-
 # --- 最終使用が古い順に並べ、古い側の1/3から引く。未使用が最優先、同順位は乱数で崩す ---
 # 「直近N回を避ける」方式は、札1件あたりの確率が小さいと窓に入らず効かない。
 # 候補が空にならないので、詰まらせるためのフォールバックも要らない。
@@ -147,7 +155,16 @@ function Select-Fresh($pool, $prefix) {
         @{ Expression = { if ($lastUsed.ContainsKey($prefix + $_)) { $lastUsed[$prefix + $_] } else { -1 } } }, `
         @{ Expression = { Get-Random } })
     $take = [Math]::Max(1, [int][Math]::Ceiling($ranked.Count / 3.0))
-    return (Get-Random -InputObject @($ranked | Select-Object -First $take))
+    # Keep the oldest third, then softly reduce frequently seen semantic families.
+    $candidates = @($ranked | Select-Object -First $take)
+    $weights = @($candidates | ForEach-Object { 1.0 / (1 + [int]$familyCounts[$topicFamily[$prefix + $_]]) })
+    $total = ($weights | Measure-Object -Sum).Sum
+    $roll = (Get-Random -Minimum 0.0 -Maximum 1.0) * $total
+    for ($j = 0; $j -lt $candidates.Count; $j++) {
+        $roll -= $weights[$j]
+        if ($roll -lt 0) { return $candidates[$j] }
+    }
+    return $candidates[-1]
 }
 function Select-FreshByMap($pool, $usageMap) {
     $ranked = @($pool | Sort-Object `
@@ -164,7 +181,7 @@ function Get-ConcernMeta($id) {
 function Get-CompatibleWorks($source, $id) {
     if ($source -eq 'everyday_moments_50.md') {
         switch ($MOMENT_KIND[$id]) {
-            '発見'   { return @(7,8) }
+            '発見'   { return @(7) } # 観察だけで本人の得意・強みを創作しない
             '笑い'   { return @(4,5) }
             '温かい' { return @(4,5) }
             '無'     { return @(11,12,13) }
@@ -186,7 +203,7 @@ $bright = @(4,5,7,8,9)
 $other  = @(6)
 $play   = @(11,12,13)
 
-# 投稿タイプ。手帳回は約3回に1回、最大1人、連続配信にはしない。
+# 投稿タイプ。手帳回は前回なしの場合1/3、最大1人、連続配信にはしない（長期平均は約1/4）。
 $playLastRun = @($lastWorks | Where-Object { $_ -in $play }).Count -gt 0
 $usePlay = (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
 $postTypes = @('セルフワーク','セルフワーク')
@@ -301,17 +318,9 @@ for ($i = 0; $i -lt 2; $i++) {
     $themePool = @(1..50 | Where-Object { $_ -notin $themes })
     $themes += (Select-FreshByMap $themePool $themeLastUsed)
 }
-# --- 書き言葉6軸（voice_profiles.md）。一人称・文末・テンポは2人で重複させない ---
-$vPerson  = Draw-Distinct 6 2
-$vEnding  = Draw-Distinct 10 2
-$vTempo   = Draw-Distinct 6 2
-$vDoubt   = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 11 })
-$vRewrite = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
-$vDetail  = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 9 })
-# --- 感情（emotion_profiles.md）。種類と変化は2人で重複させない ---
-$eKind    = Draw-Distinct 30 2
-$eArc     = Draw-Distinct 8 2
-$eBody    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 17 })
+# 一人称だけを保ち、語尾・感情・脱線は場面から書く。
+$vPerson = Draw-Distinct 6 2
+
 # --- 本人のノート枚数。通常群2-3、説明のないD群3-4。各人物の画像生成プロンプトを3本以上にする ---
 $SHORT = @('ISTP','ESTP','ISFP','ISTJ','ESTJ')
 $LONG  = @('INFP','ENFP','INFJ','ENFJ','INTP')
@@ -371,8 +380,8 @@ for ($i = 0; $i -lt 2; $i++) {
         concern          = $concerns[$i]
         concern_source   = $sources[$i]
         concern_key      = $(if ($sources[$i] -eq 'everyday_moments_50.md') { 'moments:' + $concerns[$i] } else { 'concerns:' + $concerns[$i] })
+        topic_family     = $topicFamily[$topicKeys[$i]]
         moment_kind      = $momentKinds[$i]
-        stray_line       = ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
         work         = $works[$i]
         work_name    = $WORK_NAME[$works[$i]]
         group        = $GROUP[$works[$i]]
@@ -387,23 +396,13 @@ for ($i = 0; $i -lt 2; $i++) {
         theme        = $themes[$i]
         voice_person  = $vPerson[$i]
         pronoun       = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
-        voice_ending  = $vEnding[$i]
-        voice_doubt   = $vDoubt[$i]
-        voice_rewrite = $vRewrite[$i]
-        voice_detail  = $vDetail[$i]
-        voice_tempo   = $vTempo[$i]
-        emotion_kind  = $eKind[$i]
-        emotion_body  = $eBody[$i]
-        emotion_arc   = $eArc[$i]
         note_pages    = (Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]])
-        use_emotion_word = ((Get-Random -Minimum 1 -Maximum 4) -ne 1)   # 3回に2回
-        use_body         = ((Get-Random -Minimum 1 -Maximum 3) -eq 1)   # 2回に1回
-        entry_style      = $(if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { '一気書き' } else { '段落あり' })
         stickers     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
     }
 }
 
 $out = [ordered]@{
+    schema_version = 2
     date          = (Get-Date -Format 'yyyy-MM-dd')
     run           = 'regular'
     random_method = 'PowerShell Get-Random'

@@ -159,26 +159,11 @@
 
 ## 抽選手順
 
-`draw.ps1` が自動で振る。手で選ばない。
-
-```powershell
-$paper  = Get-Random -Minimum 1 -Maximum 9    # 1-A 紙色
-$rule   = Get-Random -Minimum 1 -Maximum 6    # 1-B 罫線
-$border = Get-Random -Minimum 1 -Maximum 11   # レイヤー2
-$head   = Get-Random -Minimum 1 -Maximum 11   # レイヤー3
-$motif  = Get-Random -Minimum 1 -Maximum 13   # レイヤー4
-$accent = Get-Random -Minimum 1 -Maximum 11   # レイヤー5
-$theme  = Get-Random -Minimum 1 -Maximum 51   # レイヤー6
-$sticker= Get-Random -Minimum 3 -Maximum 7    # レイヤー7（D群は6〜10）
-```
-
-- 3人で紙色・外周枠・アクセント配色・テーマを重複させない。
-- 直近3回と同じ「紙色×外周枠」「3テーマの組み合わせ」は避ける。
-- 記入面の型はMBTIとワークから決める（`mbti_notebook_16.md` 参照）。
+draw.ps1 の結果を使う。紙色・外周枠・アクセント配色・テーマは2人で重複させない。記入面の型は抽選値とワークに合わせ、見出し飾りは見出しがある場合だけ使う。
 
 ## プロンプトへの書き方
 
 各Image2プロンプトに、次を省略せず書く。「かわいい手帳」だけの指定は禁止。
 
-紙色 / 罫線の種類 / 外周枠の形と色 / 見出し飾り / テーマ名とモチーフ /
+紙色 / 罫線の種類 / 外周枠の形と色 / 見出し飾り / モチーフの具体的な形と配置（テーマ名は描かない） /
 シールの種類・枚数・位置・傾き / アクセント2〜3色 / 余白率 / 文字位置
