@@ -16,7 +16,9 @@
 | `student_expression.md` | 高校生に届く表紙・ノート・投稿文の表現基準と公開前の確認 |
 | `design.md` | 配信全体の設計。企画の目的とワークの内容・名称 |
 | `mechanical_pencil_designs_30.md` | Image2用のかわいいシャーペン30種 |
-| `draw.ps1` | 2人分の抽選。LLMの主観で選ばせないための乱数 |
+| `draw.ps1` | キャスト2人・題材・ワークの抽選。LLMの主観で選ばせないための乱数 |
+| `cast.md` / `cast_YYYY.json` | 年度ごとの固定キャスト10人。毎年4月に作り直す |
+| `school_calendar.json` | 月ごとの学校行事と季節が限られる題材 |
 | `notebook_design_system.md` | 手帳デザイン。7レイヤー方式 |
 | `mbti_notebook_16.md` | MBTI16タイプ・家族構成 → 手帳の書き方 |
 | `face_archetypes_100.md` | 顔レシピ100 |
@@ -49,6 +51,6 @@ Vault側 `06_Output/tiktok/設計_定期配信_科学的セルフワークの可
 ## 運用の優先順位
 
 フォロワーの満足度を最優先にする。正本の役割は AGENTS.md、文章は student_expression.md。reference/ は経緯の保存用で、生成時には読まない。
-題材の意味カテゴリは topic_families.json。旧履歴の concerns からも集計できる。draw.ps1 の出力は schema_version: 2 とし、文体・感情の細かなフラグを廃止した。一人称、感情強度（枚数用）、人物・画像設定は維持する。
+題材の意味カテゴリは topic_families.json。旧履歴の concerns からも集計できる。draw.ps1 の出力は schema_version: 3 とし、人物は年度キャスト台帳から出す（1話完結）。schema 2 で文体・感情の細かなフラグを廃止した。一人称、感情強度（枚数用）、人物・画像設定は維持する。
 
 検証：`powershell -NoProfile -ExecutionPolicy Bypass -File tests/test_draw.ps1`。一時フォルダー内の履歴だけを使い、実配信・Gmail送信は行わない。

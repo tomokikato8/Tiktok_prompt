@@ -25,10 +25,12 @@
 | `daily_prompt.md` | 配信手順、人数、枚数、画像構図、送信・記録 |
 | `student_expression.md` | 表紙・ノート・TikTok/Instagram投稿文の文章表現 |
 | `design.md` | 企画の目的とワークの内容・名称 |
-| `draw.ps1` | 人物・題材・適合ワーク・手帳の抽選 |
+| `draw.ps1` | キャスト2人・題材・適合ワーク・手帳の抽選 |
+| `cast.md` / `cast_YYYY.json` | 年度ごとの固定キャスト10人と、毎年4月の作り直し |
+| `school_calendar.json` | 月ごとの学校行事と、季節が限られる題材 |
 | `concern_work_map.md` / `topic_families.json` | ワークの対応と題材の意味カテゴリ |
 | `visual_style.md` | 全画像の画風 |
-| `mechanical_pencil_designs_30.md` | 抽選済みシャーペン30種の見た目 |
+| `mechanical_pencil_designs_30.md` | シャーペン30種の見た目 |
 | その他のカタログ | 抽選したIDの候補データ。手順や文体を上書きしない |
 
 同じルールを複数のファイルで再定義しない。`reference/` は経緯の保存用で、生成時には読まない。`voice_profiles.md`、`emotion_profiles.md`、`world_and_tone.md` は正本への案内のみ。
@@ -39,7 +41,7 @@
 - 文体・感情の細かな抽選は行わない。一人称と人物の一貫性を保ち、本文は場面から書く。
 - 画像・プロンプトには、人物ごとのTikTok用・Instagram用投稿文を必ず添える。試作も対象。出力形式は `daily_prompt.md` 第5a節、自然な検索語の入れ方は `student_expression.md` に従う。
 - 装飾テーマ名は内部設定。表紙・本人のノート見出し・画像内の文字へ転記しない。見出しは本文から決め、省略してよい。
-- シャーペンは同じ配信の2人で異なるデザインを選び、同一人物の全Image2で維持する。未使用または使用が古いものを優先し、履歴の `mechanical_pencils` に記録する。
+- 人物は `cast_YYYY.json` の固定キャストから `draw.ps1` が2人を出す。各回は1話完結で、前回の内容を引き継がない（`cast.md`）。シャーペンは人物ごとに固定し、同一人物の全Image2で維持する。
 - 画像構図と文字の指定は `daily_prompt.md`、見た目は `visual_style.md` と手帳カタログを参照する。
 - 送信後の保存と `history.jsonl` への記録は `daily_prompt.md` 第6節に従う。履歴がなければ題材の偏りを抑えられない。
 
