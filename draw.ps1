@@ -17,6 +17,7 @@ $recentConcerns = @() # 直近8回に使った出来事・悩み（"moments:30" 
 $lastUsed = @{}       # 札ごとの最終使用回。古いものから先に出す
 $workLastUsed = @{}   # ワークごとの最終使用回
 $themeLastUsed = @{}  # 手帳テーマごとの最終使用回
+$mechanicalPencilLastUsed = @{} # シャーペンの最終使用回
 # Read history once. Invalid lines are reported rather than silently losing diversity.
 $history = @()
 if (Test-Path $histPath) {
@@ -36,6 +37,7 @@ foreach ($record in $history) {
     foreach ($c in @($record.concerns)) { if ($null -ne $c) { $lastUsed[[string]$c] = $idx } }
     foreach ($w in @($record.works)) { if ($null -ne $w) { $workLastUsed[[string]$w] = $idx } }
     foreach ($t in @($record.themes)) { if ($null -ne $t) { $themeLastUsed[[string]$t] = $idx } }
+    foreach ($m in @($record.mechanical_pencils)) { if ($null -ne $m) { $mechanicalPencilLastUsed[[string]$m] = $idx } }
     $idx++
 }
 foreach ($record in @($history | Select-Object -Last 3)) {
@@ -98,6 +100,39 @@ $MOUTH_SHAPE = @('横に短い小さな口','横幅のある薄い口','下唇�
 $SKIN_TONE = @('明るいニュートラル','明るい黄み寄り','中間の健康的な肌','やや日焼けした肌')
 $HAIR_SILHOUETTE = @('丸いシルエットの短髪','不揃いな短い前髪と短髪','耳にかかる直線的な髪','軽い段のあるショート','毛先がそろったボブ','低い位置で一つ結び','中央分けのミディアム','柔らかくうねる短髪')
 $SMILE_STYLE = @('口角だけがわずかに上がる微笑み','閉じた口が浅く弧を描く微笑み','片側の口角がほんの少し上がる微笑み','頬がわずかに緩む無歯の微笑み')
+
+$MECHANICAL_PENCIL = @(
+    '半透明ミルク白の軸、淡い桃色のクリップ、小さな丸いノック部',
+    'くすみ水色の細軸、白い雲の小さな一般模様、銀色クリップ',
+    '淡いラベンダーの軸、透明グリップ、乳白色のノック部',
+    '薄いセージ色の軸、小さな葉の一般模様、生成りのクリップ',
+    '透明軸の中に淡い青の細かな粒、白いグリップ',
+    '薄いピーチ色の軸、丸い金色クリップ、透明ノック部',
+    '生成りの軸、からし色の短いストライプ、焦げ茶のクリップ',
+    '淡い空色と白のツートーン、丸みのある短いクリップ',
+    '薄い灰色の軸、小さな星と点の一般模様、淡い黄色のノック部',
+    'くすみ赤の細軸、乳白色グリップ、小さな丸飾り',
+    '抹茶色の軸、薄橙のリング、透明クリップ',
+    '薄桃色の透明軸、白い水玉、銀色の細いクリップ',
+    '淡い黄色の軸、小さな花びらの一般模様、白いグリップ',
+    'くすみ紫と生成りのツートーン、丸いノック部',
+    '透明な薄緑の軸、小さな気泡風の点、乳白色クリップ',
+    '淡い青灰色の軸、細い波線の一般模様、白いノック部',
+    '薄い杏色の軸、小さな三角の一般模様、透明グリップ',
+    'アイボリーの軸、淡い緑の短い格子線、金色クリップ',
+    '淡い藤色の軸、白い小さな円模様、透明ノック部',
+    'くすみ青緑の軸、生成りのリング、銀色クリップ',
+    '透明軸の中に淡い桃色と黄色の小粒、白いグリップ',
+    '薄茶色の軸、クリーム色の細い波模様、焦げ茶クリップ',
+    '淡いコーラル色の軸、乳白色の短いクリップ、透明ノック部',
+    '淡いミント色の軸、小さな雫の一般模様、白いグリップ',
+    '白い軸、くすみ青の細い縦線、淡い橙のノック部',
+    '薄い紫灰色の透明軸、小さな六角形の一般模様、銀色クリップ',
+    'クリーム色の軸、淡い青の丸いリング、透明グリップ',
+    'くすみ桃色と灰色のツートーン、丸みのある白いクリップ',
+    '淡い緑青色の軸、小さな葉と点の一般模様、透明ノック部',
+    '半透明の薄橙色の軸、白い細かな水玉、金色の細いクリップ'
+)
 
 function Draw-TwoDistinctValues($pool) {
     return @($pool | Sort-Object { Get-Random } | Select-Object -First 2)
@@ -318,6 +353,11 @@ for ($i = 0; $i -lt 2; $i++) {
     $themePool = @(1..50 | Where-Object { $_ -notin $themes })
     $themes += (Select-FreshByMap $themePool $themeLastUsed)
 }
+$mechanicalPencils = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $mechanicalPencilPool = @(1..$MECHANICAL_PENCIL.Count | Where-Object { $_ -notin $mechanicalPencils })
+    $mechanicalPencils += (Select-FreshByMap $mechanicalPencilPool $mechanicalPencilLastUsed)
+}
 # 一人称だけを保ち、語尾・感情・脱線は場面から書く。
 $vPerson = Draw-Distinct 6 2
 
@@ -394,6 +434,8 @@ for ($i = 0; $i -lt 2; $i++) {
         motif        = $motifs[$i]
         accent       = $accents[$i]
         theme        = $themes[$i]
+        mechanical_pencil = $mechanicalPencils[$i]
+        mechanical_pencil_design = $MECHANICAL_PENCIL[$mechanicalPencils[$i] - 1]
         voice_person  = $vPerson[$i]
         pronoun       = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
         note_pages    = (Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]])
@@ -406,7 +448,7 @@ $out = [ordered]@{
     date          = (Get-Date -Format 'yyyy-MM-dd')
     run           = 'regular'
     random_method = 'PowerShell Get-Random'
-    selection_order = @('post_type','grade','topic','work','notebook_theme')
+    selection_order = @('post_type','grade','topic','work','notebook_theme','mechanical_pencil')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns

@@ -41,7 +41,7 @@ Assert-True ($mapping['concerns:25'] -eq $mapping['concerns:86']) 'Equivalent co
 # Sequential draws against isolated legacy-shaped history exercise real constraints.
 [System.IO.File]::WriteAllText($testHistory, '')
 $recentPairs = @(); $previousPlay = $false; $playCount = 0
-$allFamilies = @{}; $workCoverage = @{}
+$allFamilies = @{}; $workCoverage = @{}; $pencilCoverage = @{}
 $retiredFields = @('voice_ending','voice_doubt','voice_rewrite','voice_detail','voice_tempo','emotion_kind','emotion_body','emotion_arc','use_emotion_word','use_body','stray_line','entry_style')
 $faceAxes = @('face_shape','eye_shape','eye_size','eye_spacing','eyelid','eye_tail','iris_visibility','brow_shape','nose_shape','mouth_shape','skin_tone','hair_silhouette','smile_style')
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
@@ -56,11 +56,14 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     $pair = (($people.work | Sort-Object) -join ',')
     Assert-True ($pair -notin $recentPairs) 'Repeated recent work pair'
     $recentPairs = @(@($recentPairs) + $pair | Select-Object -Last 3)
-    foreach ($axis in @('grade','work','bmi_internal','paper','border','accent','theme') + $faceAxes) {
+    foreach ($axis in @('grade','work','bmi_internal','paper','border','accent','theme','mechanical_pencil') + $faceAxes) {
         Assert-True ($people[0].$axis -ne $people[1].$axis) "Duplicate axis: $axis"
     }
     foreach ($person in $people) {
         Assert-True ($person.topic_family -eq $mapping[$person.concern_key]) 'Wrong semantic family'
+        Assert-True ($person.mechanical_pencil -ge 1 -and $person.mechanical_pencil -le 30) 'Invalid pencil ID'
+        Assert-True (-not [string]::IsNullOrWhiteSpace($person.mechanical_pencil_design)) 'Missing pencil design'
+        $pencilCoverage[[string]$person.mechanical_pencil] = $true
         if ($person.concern_key -like 'moments:*') {
             switch ($person.moment_kind) {
                 '発見' { Assert-True ($person.work -eq 7) 'Observation must not invent a strength' }
@@ -82,8 +85,10 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     }
     $previousPlay = $sample.play_included
     if ($previousPlay) { $playCount++ }
-    @{works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme)} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
+    @{works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil)} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
 }
+
+Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
 
 # Missing history is explicit and does not create a history file.
 $missingHistory = Join-Path $testDir 'missing.jsonl'
@@ -107,4 +112,4 @@ foreach ($id in 1..9) { $lastUsed['test:' + $id] = $id }
 for ($iteration = 0; $iteration -lt 50; $iteration++) {
     Assert-True ((Select-Fresh @(1..9) 'test:') -in @(1,2,3)) 'Freshness priority regressed'
 }
-Write-Output "PASS: $Runs sequential draws; D=$playCount; families=$($allFamilies.Count); works=$($workCoverage.Count); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
+Write-Output "PASS: $Runs sequential draws; D=$playCount; families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
