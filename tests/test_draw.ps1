@@ -74,6 +74,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
             }
         }
         Assert-True (@($person.PSObject.Properties.Name | Where-Object { $_ -in $retiredFields }).Count -eq 0) 'Retired writing controls leaked'
+        if ($person.work -eq 14) { Assert-True ($person.concern_key -in @('concerns:24','concerns:32','concerns:45')) 'Forgiveness work on an unsuitable topic' }
         if ($person.concern_key -like 'concerns:*' -and $person.concern -ge 51 -and $person.concern -le 80) {
             Assert-True ([math]::Floor(($person.concern - 51) / 10) + 1 -eq $person.grade) 'Wrong grade-specific topic'
         }

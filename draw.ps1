@@ -143,6 +143,7 @@ $WORK_NAME = @{
     7='好奇心のコンパス';     8='得意の種探し';       9='小さな目標と一週間企画'
     10='起きたこと、思ったこと、別の見方'
     11='今日はデコるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
+    14='許すかどうかは後で決める'
 }
 # 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(前回なしの場合1/3・1人まで)
 # 悩みのカテゴリ -> 番号範囲と候補ワーク（concern_work_map.md）
@@ -160,6 +161,8 @@ $CONCERN_CAT = @(
     # 悩みではない回。everyday_moments_50.md から引く
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
+# 相手の言動で傷ついた題材だけに許しのワーク(14)を足す。いじめ・暴力・家庭内の加害は題材にない前提。
+$TOPIC_EXTRA_WORK = @{ 24=@(14); 32=@(14); 45=@(14) }
 # 学年専用題材は内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
 $GRADE_CONCERN_WORK = @{
     51=@(1,2,3,10); 52=@(1,2,3,10); 53=@(1,4,10);   54=@(1,2,9,10); 55=@(4,5,9)
@@ -170,7 +173,7 @@ $GRADE_CONCERN_WORK = @{
     76=@(1,3,6,9,10); 77=@(4,5,6,7,8,9); 78=@(2,3,5,6,10); 79=@(1,3,4,10); 80=@(4,5,6)
 }
 $GROUP = @{
-    1='A'; 2='A'; 3='A'; 10='A'
+    1='A'; 2='A'; 3='A'; 10='A'; 14='A'
     4='B'; 5='B'; 7='B'; 8='B'; 9='B'
     6='C'
     11='D'; 12='D'; 13='D'
@@ -224,7 +227,7 @@ function Get-CompatibleWorks($source, $id) {
     }
     if ($GRADE_CONCERN_WORK.ContainsKey([int]$id)) { return @($GRADE_CONCERN_WORK[[int]$id]) }
     $meta = Get-ConcernMeta $id
-    return @($meta.works)
+    return @(@($meta.works) + @($TOPIC_EXTRA_WORK[[int]$id] | Where-Object { $null -ne $_ }))
 }
 
 function Draw-Distinct($max, $count) {
@@ -233,7 +236,7 @@ function Draw-Distinct($max, $count) {
 }
 
 # --- 投稿タイプ → 学年 → 題材 → 相性のよいワーク → 手帳デザイン ---
-$deep   = @(1,2,3,10)
+$deep   = @(1,2,3,10,14)
 $bright = @(4,5,7,8,9)
 $other  = @(6)
 $play   = @(11,12,13)
