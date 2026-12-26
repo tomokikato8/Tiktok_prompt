@@ -45,7 +45,7 @@ $allFamilies = @{}; $workCoverage = @{}; $pencilCoverage = @{}
 $retiredFields = @('voice_ending','voice_doubt','voice_rewrite','voice_detail','voice_tempo','emotion_kind','emotion_body','emotion_arc','use_emotion_word','use_body','stray_line','entry_style')
 $faceAxes = @('face_shape','eye_shape','eye_size','eye_spacing','eyelid','eye_tail','iris_visibility','brow_shape','nose_shape','mouth_shape','skin_tone','hair_silhouette','smile_style')
 $calendar = Get-Content (Join-Path $repoRoot 'school_calendar.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-$markCoverage = @{}; $generationCount = @{}
+$markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     # Walk through the 2026 school year so seasonal filtering and every month are exercised.
     $runDate = ([datetime]'2026-04-01').AddDays(($runIndex * 6) % 365)
@@ -66,7 +66,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         Assert-True ($people[0].$axis -ne $people[1].$axis) "Duplicate axis: $axis"
     }
     Assert-True ($people[0].platform -eq 'TikTok' -and $people[0].generation -eq '高校生' -and $people[0].grade -in @(1,2,3)) 'TikTok must be a student'
-    Assert-True ($people[1].platform -eq 'Instagram' -and $people[1].generation -in @('社会人','50歳前後') -and $null -eq $people[1].grade) 'Instagram must be an adult'
+    Assert-True ($people[1].platform -eq 'Instagram' -and $people[1].generation -in @('社会人','50代') -and $null -eq $people[1].grade) 'Instagram must be an adult'
     $generationCount[$people[1].generation]++
     $allMarks = @($people | ForEach-Object { @($_.distinctive_marks) })
     Assert-True ($allMarks.Count -eq 4 -and @($allMarks | Sort-Object -Unique).Count -eq 4) 'Distinctive marks must be 2 per person without overlap'
@@ -84,13 +84,15 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         } elseif ($adult) { Assert-True ($person.concern -notin @(1..15) -and $person.concern -notin @(23,25,26,28,32,34,41,46,49,50)) 'School moment for an adult' }
         if ($adult) {
             $topicId = $(if ($person.concern_key -like 'concerns:*') { [int]$person.concern } else { 0 })
+            $ageCoverage[[string][math]::Floor($person.age / 10)] = $true
+            if ($topicId -eq 111 -or $person.family -eq 105) { Assert-True ($person.age -lt 40) 'Age does not fit the topic or family' }
             if ($topicId -eq 134) { Assert-True ($person.family -in @(112,113,114,118,119)) 'Child topic without a child' }
             if ($person.family -eq 119) { Assert-True ($person.club -eq 130 -and $person.room -eq 118) 'Solo posting mismatch' }
         }
         switch ($person.generation) {
             '高校生'   { Assert-True ($person.age -eq 15 + $person.grade) 'Wrong student age' }
-            '社会人'   { Assert-True ($person.age -ge 24 -and $person.age -le 38) 'Wrong age' }
-            '50歳前後' { Assert-True ($person.age -ge 50 -and $person.age -le 54) 'Wrong age' }
+            '社会人'   { Assert-True ($person.age -ge 24 -and $person.age -le 49) 'Wrong age' }
+            '50代' { Assert-True ($person.age -ge 50 -and $person.age -le 59) 'Wrong age' }
         }
         $months = $calendar.topic_months.($person.concern_key)
         if ($null -ne $months) { Assert-True ($runDate.Month -in @($months)) "Out-of-season topic: $($person.concern_key) in month $($runDate.Month)" }
@@ -137,7 +139,8 @@ foreach ($topic in @(0) + @(101..150)) {
         }
     }
 }
-Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50歳前後']) -le 1) 'Adult generations must alternate'
+Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50代']) -le 1) 'Adult generations must alternate'
+foreach ($decade in @('2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
 Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
 Assert-True ($markCoverage.Count -ge 12) "Freshness should bring out the distinctive marks: $($markCoverage.Count)"
 

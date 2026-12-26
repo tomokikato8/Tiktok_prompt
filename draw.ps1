@@ -163,14 +163,14 @@ $DISTINCTIVE_MARKS = @(
     @{ mark='丸い眼鏡'; group='glasses' }
     @{ mark='四角い眼鏡'; group='glasses' }
     @{ mark='鼻と頬のそばかす'; group='skin' }
-    @{ mark='いつも赤みのある頬'; group='skin'; avoid_gen=@('50歳前後') }
+    @{ mark='いつも赤みのある頬'; group='skin'; avoid_gen=@('50代') }
     @{ mark='目元のほくろ'; group='mole' }
     @{ mark='口元のほくろ'; group='mole' }
     @{ mark='毛先の外はね'; group='hair'; avoid_hair=@('低い位置で一つ結び') }
     @{ mark='強いくせ毛'; group='hair'; avoid_hair=@('毛先がそろったボブ','耳にかかる直線的な髪') }
-    @{ mark='ぱっつん前髪'; group='hair'; avoid_hair=@('中央分けのミディアム'); avoid_gen=@('50歳前後') }
+    @{ mark='ぱっつん前髪'; group='hair'; avoid_hair=@('中央分けのミディアム'); avoid_gen=@('50代') }
     @{ mark='明るめの茶髪'; group='hair_color' }
-    @{ mark='白髪の混じった髪'; group='hair_color'; only_gen=@('50歳前後') }
+    @{ mark='白髪の混じった髪'; group='hair_color'; only_gen=@('50代') }
     @{ mark='太く濃い眉'; group='brow'; avoid_brow=@('細めの直線眉') }
     @{ mark='がっしりした肩'; group='body'; min_bmi=22 }
     @{ mark='かなり細身'; group='body'; max_bmi=18.5 }
@@ -227,11 +227,11 @@ $CONCERN_CAT = @(
     @{ name='社会人・人との距離';   lo=111; hi=116; works=@(10,1,3,2,5) }
     @{ name='社会人・暮らしとお金'; lo=117; hi=120; works=@(4,9,2,6) }
     @{ name='社会人・自分のこと';   lo=121; hi=125; works=@(4,8,9,6,7) }
-    @{ name='50歳前後・仕事';       lo=126; hi=132; works=@(2,10,1,8,6) }
-    @{ name='50歳前後・夫婦と子ども'; lo=133; hi=139; works=@(3,10,1,6,4,5) }
-    @{ name='50歳前後・親と実家';   lo=140; hi=143; works=@(3,2,6,5) }
-    @{ name='50歳前後・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1) }
-    @{ name='50歳前後・これから';   lo=148; hi=150; works=@(6,7,8) }
+    @{ name='50代・仕事';       lo=126; hi=132; works=@(2,10,1,8,6) }
+    @{ name='50代・夫婦と子ども'; lo=133; hi=139; works=@(3,10,1,6,4,5) }
+    @{ name='50代・親と実家';   lo=140; hi=143; works=@(3,2,6,5) }
+    @{ name='50代・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1) }
+    @{ name='50代・これから';   lo=148; hi=150; works=@(6,7,8) }
     # 悩みではない回。everyday_moments_50.md から引く
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
@@ -370,14 +370,14 @@ $postTypes = @('セルフワーク','セルフワーク')
 if ($usePlay) { $postTypes[(Get-Random -Minimum 0 -Maximum 2)] = '手帳を楽しむ' }
 
 # 投稿タイプの次に年代を確定する。1人目は学生（TikTok用）、2人目は大人（Instagram用）。
-# 大人は、社会人と50歳前後のうち使用が古いほうを選ぶ。
-$adultLast = @('社会人','50歳前後' | ForEach-Object { if ($generationLastUsed.ContainsKey($_)) { $generationLastUsed[$_] } else { -1 } })
-if ($adultLast[0] -eq $adultLast[1]) { $adult = Get-Random -InputObject @('社会人','50歳前後') }
-elseif ($adultLast[0] -lt $adultLast[1]) { $adult = '社会人' } else { $adult = '50歳前後' }
+# 大人は、社会人と50代のうち使用が古いほうを選ぶ。
+$adultLast = @('社会人','50代' | ForEach-Object { if ($generationLastUsed.ContainsKey($_)) { $generationLastUsed[$_] } else { -1 } })
+if ($adultLast[0] -eq $adultLast[1]) { $adult = Get-Random -InputObject @('社会人','50代') }
+elseif ($adultLast[0] -lt $adultLast[1]) { $adult = '社会人' } else { $adult = '50代' }
 $generations = @('高校生', $adult)
 $platforms   = @('TikTok','Instagram')
 $grades = @((Get-Random -Minimum 1 -Maximum 4), $null)
-$ages   = @((15 + $grades[0]), $(if ($adult -eq '社会人') { Get-Random -Minimum 24 -Maximum 39 } else { Get-Random -Minimum 50 -Maximum 55 }))
+$ages   = @((15 + $grades[0]), $(if ($adult -eq '社会人') { Get-Random -Minimum 24 -Maximum 50 } else { Get-Random -Minimum 50 -Maximum 60 }))
 
 function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen) {
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
@@ -487,6 +487,8 @@ $adultRange = $(if ($adult -eq '社会人') { @{ room=101..110; family=101..110;
 # 大人は、題材 → 家族 → 部屋・日中の過ごし方の順に、食い違わないものだけを残す
 $adultTopic = $(if ($sources[1] -eq 'adult_catalog.md') { [int]$concerns[1] } else { 0 })
 $adultFamily = Get-Random -InputObject @($adultRange.family | Where-Object { Test-AdultFamily $adultTopic $_ })
+# 友達の結婚の題材と、乳幼児のいる家族は、30代までの年齢にする
+if (($adultTopic -eq 111 -or $adultFamily -eq 105) -and $ages[1] -ge 40) { $ages[1] = Get-Random -Minimum 27 -Maximum 40 }
 $adultClub   = Get-Random -InputObject @($adultRange.club | Where-Object { Test-AdultClub $adultTopic $adultFamily $_ })
 $adultRoom   = Get-Random -InputObject @($adultRange.room | Where-Object { Test-AdultRoom $adultFamily $_ })
 $rooms    = @((Get-Random -Minimum 1 -Maximum 51), $adultRoom)
