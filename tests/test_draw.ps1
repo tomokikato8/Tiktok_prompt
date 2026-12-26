@@ -34,7 +34,7 @@ foreach ($category in $categories.PSObject.Properties) {
         foreach ($id in $category.Value.$source) { $mapping[$source + ':' + $id] = $category.Name }
     }
 }
-Assert-True ($mapping.Count -eq 190) 'Every topic must have a family'
+Assert-True ($mapping.Count -eq 230) 'Every topic must have a family'
 Assert-True ($mapping['concerns:21'] -eq $mapping['concerns:83']) 'Equivalent reply topics must share a family'
 Assert-True ($mapping['concerns:25'] -eq $mapping['concerns:86']) 'Equivalent comparison topics must share a family'
 
@@ -59,7 +59,15 @@ foreach ($v in $viewCatalog.cover_views) {
     Assert-True (@($viewCatalog.cover_gestures | Where-Object { $v.id -in $_.views -and -not $_.playful }).Count -ge 1) "Too few gestures for view $($v.id)"
 }
 $sinceGesture = @{ TikTok=$null; Instagram=$null }; $gestureCoverage = @{}; $gestureCount = 0
-$markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}
+$markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}; $topicCoverage = @{}; $previousGeneration = @{}
+# 年代ごとに使ってよいID・年齢・媒体
+$expected = @{
+    '高校生' = @{ platform='TikTok';    age=16..18; topics=@(1..90);    room=1..50;    family=1..20;    club=1..50 }
+    '大学生' = @{ platform='TikTok';    age=18..22; topics=@(151..170); room=121..130; family=121..127; club=131..142 }
+    '20代'   = @{ platform='TikTok';    age=22..29; topics=@(171..190); room=131..140; family=131..138; club=143..154 }
+    '社会人' = @{ platform='Instagram'; age=30..49; topics=@(101..125); room=101..110; family=101..110; club=101..115 }
+    '50代'   = @{ platform='Instagram'; age=50..59; topics=@(126..150); room=111..120; family=111..120; club=116..130 }
+}
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     # Walk through the 2026 school year so seasonal filtering and every month are exercised.
     $runDate = ([datetime]'2026-04-01').AddDays(($runIndex * 6) % 365)
@@ -76,12 +84,22 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     $recentPairs = @(@($recentPairs) + $pair | Select-Object -Last 3)
     Assert-True ($sample.month -eq $runDate.Month) 'Wrong month'
     Assert-True ($null -eq $sample.cast_file -and $null -eq $sample.school_year) 'Cast ledger output leaked'
-    foreach ($axis in @('grade','gender','work','bmi_internal','face','room','family','club','paper','border','accent','theme','mechanical_pencil','mbti') + $faceAxes) {
+    foreach ($axis in @('gender','work','bmi_internal','face','room','family','club','paper','border','accent','theme','mechanical_pencil','mbti') + $faceAxes) {
         Assert-True ($people[0].$axis -ne $people[1].$axis) "Duplicate axis: $axis"
     }
-    Assert-True ($people[0].platform -eq 'TikTok' -and $people[0].generation -eq '高校生' -and $people[0].grade -in @(1,2,3)) 'TikTok must be a student'
-    Assert-True ($people[1].platform -eq 'Instagram' -and $people[1].generation -in @('社会人','50代') -and $null -eq $people[1].grade) 'Instagram must be an adult'
-    $generationCount[$people[1].generation]++
+    Assert-True ($people[0].platform -eq 'TikTok' -and $people[1].platform -eq 'Instagram') 'Wrong platform order'
+    foreach ($person in $people) {
+        $want = $expected[$person.generation]
+        Assert-True ($want.platform -eq $person.platform) "Generation on the wrong platform: $($person.generation)"
+        Assert-True ($person.age -in $want.age) "Wrong age: $($person.generation) $($person.age)"
+        foreach ($axis in @('room','family','club')) { Assert-True ($person.$axis -in $want.$axis) "Wrong catalog for $($person.generation): $axis $($person.$axis)" }
+        if ($person.concern_key -like 'concerns:*') { Assert-True ($person.concern -in $want.topics) "Topic from the wrong generation: $($person.generation) $($person.concern)" }
+        Assert-True ($previousGeneration[$person.platform] -ne $person.generation) "Same generation twice in a row: $($person.platform)"
+        $previousGeneration[$person.platform] = $person.generation
+        $generationCount[$person.generation]++; $topicCoverage[$person.concern_key] = $true
+        if ($person.generation -eq '高校生') { Assert-True ($person.grade -in @(1,2,3) -and $person.age -eq 15 + $person.grade) 'Wrong student grade or age' }
+        else { Assert-True ($null -eq $person.grade -and $person.gender -in @('男性','女性','中性的')) 'Grade or school gender label on an adult' }
+    }
     $allMarks = @($people | ForEach-Object { @($_.distinctive_marks) })
     Assert-True ($allMarks.Count -eq 4 -and @($allMarks | Sort-Object -Unique).Count -eq 4) 'Distinctive marks must be 2 per person without overlap'
     Assert-True ($people[0].cover_view.facing -ne $people[1].cover_view.facing -and $people[0].cover_view.gaze -ne $people[1].cover_view.gaze) 'Two covers share a direction'
@@ -122,22 +140,17 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         if ('がっしりした肩' -in @($person.distinctive_marks)) { Assert-True ($person.bmi_internal -ge 22) 'Broad shoulders on a slim body' }
         if ('かなり細身' -in @($person.distinctive_marks)) { Assert-True ($person.bmi_internal -le 18.5) 'Very slim on a non-slim body' }
         $adult = $person.generation -ne '高校生'
-        foreach ($axis in @('room','family','club')) { Assert-True (($person.$axis -gt 100) -eq $adult) "Wrong catalog for generation: $axis" }
-        if ($person.concern_key -like 'concerns:*') {
-            Assert-True (($person.concern -gt 100) -eq $adult) 'Topic from the wrong generation'
-            if ($adult) { Assert-True (($person.concern -le 125) -eq ($person.generation -eq '社会人')) 'Topic from the wrong adult group' }
-        } elseif ($adult) { Assert-True ($person.concern -notin @(1..15) -and $person.concern -notin @(23,25,26,28,32,34,41,46,49,50)) 'School moment for an adult' }
+        if ($adult -and $person.concern_key -like 'moments:*') { Assert-True ($person.concern -notin @(1..15) -and $person.concern -notin @(23,25,26,28,32,34,41,46,49,50)) 'School moment for an adult' }
         if ($adult) {
             $topicId = $(if ($person.concern_key -like 'concerns:*') { [int]$person.concern } else { 0 })
             $ageCoverage[[string][math]::Floor($person.age / 10)] = $true
             if ($topicId -eq 111 -or $person.family -eq 105) { Assert-True ($person.age -lt 40) 'Age does not fit the topic or family' }
             if ($topicId -eq 134) { Assert-True ($person.family -in @(112,113,114,118,119)) 'Child topic without a child' }
+            if ($person.club -eq 141) { Assert-True ($person.age -le 20 -and $topicId -notin @(151,155,166,167,168)) 'Vocational student in a university scene' }
+            if ($person.club -eq 142) { Assert-True ($person.age -ge 21) 'Job hunting too early' }
+            if ($topicId -eq 170) { Assert-True ($person.age -eq 20) 'Twentieth birthday at another age' }
+            if ($topicId -eq 161) { Assert-True ($person.family -eq 121) 'Living alone topic with someone else' }
             if ($person.family -eq 119) { Assert-True ($person.club -eq 130 -and $person.room -eq 118) 'Solo posting mismatch' }
-        }
-        switch ($person.generation) {
-            '高校生'   { Assert-True ($person.age -eq 15 + $person.grade) 'Wrong student age' }
-            '社会人'   { Assert-True ($person.age -ge 24 -and $person.age -le 49) 'Wrong age' }
-            '50代' { Assert-True ($person.age -ge 50 -and $person.age -le 59) 'Wrong age' }
         }
         $months = $calendar.topic_months.($person.concern_key)
         if ($null -ne $months) { Assert-True ($runDate.Month -in @($months)) "Out-of-season topic: $($person.concern_key) in month $($runDate.Month)" }
@@ -170,22 +183,48 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); cover_views=@($people.cover_view.id); note_views=@($people.note_view.id); cover_gestures=@($people | ForEach-Object { if ($_.cover_gesture) { $_.cover_gesture.id } else { $null } }); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
 }
 
-# すべての大人の題材で、家族・仕事・部屋の候補が必ず残ることを総当たりで確かめる
-$block = (Get-Content $drawScript -Raw -Encoding UTF8) -match '(?s)(\$TOPIC_FAMILY = @\{.*?\n\})'
+# 高校生以外のすべての題材で、家族・日中の過ごし方・部屋・年齢の候補が必ず残ることを総当たりで確かめる
+$source = Get-Content $drawScript -Raw -Encoding UTF8
+foreach ($table in @('TOPIC_FAMILY','TOPIC_CLUB','AGE_LIMIT')) {
+    Assert-True ($source -match ('(?s)(\$' + $table + ' = @\{.*?\n\})')) "Table not found: $table"
+    Invoke-Expression $Matches[1]
+}
+foreach ($name in @($expected.Keys | Where-Object { $_ -ne '高校生' })) {
+    $e = $expected[$name]; $range = @($e.age[0], $e.age[-1])
+    $usedRooms = @{}; $usedFamilies = @{}; $usedClubs = @{}
+    foreach ($topic in @(0) + $e.topics) {
+        $okFamilies = 0
+        foreach ($f in @($e.family | Where-Object { Test-FitFamily $topic $_ })) {
+            $okClubs = @($e.club | Where-Object { (Test-FitClub $topic $f $_) -and @(Get-FitAges $range $topic $f $_).Count -gt 0 })
+            if ($okClubs.Count -eq 0) { continue }
+            $okFamilies++; $usedFamilies[$f] = $true; foreach ($c in $okClubs) { $usedClubs[$c] = $true }
+            $okRooms = @($e.room | Where-Object { Test-FitRoom $f $_ })
+            Assert-True ($okRooms.Count -gt 0) "No room for family $f"
+            foreach ($r in $okRooms) { $usedRooms[$r] = $true }
+        }
+        Assert-True ($okFamilies -gt 0) "No family for topic $topic"
+    }
+    Assert-True ($usedFamilies.Count -eq $e.family.Count -and $usedClubs.Count -eq $e.club.Count -and $usedRooms.Count -eq $e.room.Count) "Unreachable catalog entry: $name"
+}
+# どの月でも、紹介回のどの項目にも、大学生と20代の題材が残る
+$monthsOf = @{}; foreach ($t in $calendar.topic_months.PSObject.Properties) { $monthsOf[$t.Name] = @($t.Value) }
+Assert-True ($source -match '(?s)(\$TOPIC_WORK = @\{.*?\n\})') 'Table not found: TOPIC_WORK'
 Invoke-Expression $Matches[1]
-foreach ($topic in @(0) + @(101..150)) {
-    foreach ($young in $(if ($topic -eq 0) { @($true,$false) } else { @($topic -le 125) })) {
-        $fs = $(if ($young) { 101..110 } else { 111..120 }); $cs = $(if ($young) { 101..115 } else { 116..130 })
-        $ok = @($fs | Where-Object { Test-AdultFamily $topic $_ })
-        Assert-True ($ok.Count -gt 0) "No family for topic $topic"
-        foreach ($f in $ok) {
-            Assert-True (@($cs | Where-Object { Test-AdultClub $topic $f $_ }).Count -gt 0) "No daytime for topic $topic family $f"
-            Assert-True (@($fs | Where-Object { Test-AdultRoom $f $_ }).Count -gt 0) "No room for family $f"
+foreach ($name in @('大学生','20代')) {
+    foreach ($t in $expected[$name].topics) { Assert-True (@($TOPIC_WORK[$t]).Count -ge 2) "Too few works for topic $t" }
+    foreach ($m in 1..12) {
+        $open = @($expected[$name].topics | Where-Object { -not $monthsOf.ContainsKey("concerns:$_") -or $m -in $monthsOf["concerns:$_"] })
+        Assert-True ($open.Count -ge 10) "Too few topics: $name in month $m"
+        foreach ($n in @($introCatalog | Where-Object { 'TikTok' -in $_.platforms })) {
+            Assert-True (@($open | Where-Object { @($TOPIC_WORK[$_] | Where-Object { $_ -in $n.works }).Count -gt 0 }).Count -gt 0) "No topic for intro $($n.id): $name in month $m"
         }
     }
 }
-Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50代']) -le 1) 'Adult generations must alternate'
-foreach ($decade in @('2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
+foreach ($pf in @('TikTok','Instagram')) {
+    $counts = @($expected.Keys | Where-Object { $expected[$_].platform -eq $pf } | ForEach-Object { [int]$generationCount[$_] })
+    Assert-True (($counts | Measure-Object -Maximum).Maximum - ($counts | Measure-Object -Minimum).Minimum -le 1) "Generations must take turns: $pf"
+}
+foreach ($decade in @('1','2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
 Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
 foreach ($pf in @('TikTok','Instagram')) { Assert-True ($viewCoverage[$pf].Count -eq 12) "Not every cover view appeared: $pf $($viewCoverage[$pf].Count)" }
 Assert-True ($gestureCoverage.Count -eq 9) "Not every gesture appeared: $($gestureCoverage.Count)"
@@ -206,6 +245,11 @@ Assert-True ((Get-Modes @($legacy[0], $legacy[0], $legacy[0])) -eq 'story,story'
 Assert-True ((Get-Modes (@($legacy) + '{"date":"2026-12-05","works":[3],"generations":["高校生"],"content_modes":["journaling_intro"],"intros":["m_private"]}')) -eq 'story,story') 'An intro must reset the count'
 $adults = @(1..3 | ForEach-Object { '{"date":"2026-12-1' + $_ + '","works":[4],"generations":["50代"],"content_modes":["story"]}' })
 Assert-True ((Get-Modes $adults) -eq 'story,journaling_intro') 'Single adult records must count as Instagram'
+
+# 若い世代だけの記録も、TikTokとして数える
+$young = @('大学生','20代','高校生' | ForEach-Object -Begin { $d = 10 } -Process { $d++; '{"date":"2026-12-' + $d + '","works":[4],"generations":["' + $_ + '"],"content_modes":["story"]}' })
+Assert-True ((Get-Modes $young) -eq 'journaling_intro,story') 'Young records must count as TikTok'
+Assert-True (@((Get-Content $testOutput -Raw -Encoding UTF8 | ConvertFrom-Json).profiles)[0].generation -eq '大学生') 'The oldest generation must come next'
 
 # 2人とも紹介回の日が続いても、抽選が止まらない（履歴を積みながら引く）
 $bothHistory = Join-Path $testDir 'both.jsonl'
@@ -246,4 +290,4 @@ foreach ($id in 1..9) { $lastUsed['test:' + $id] = $id }
 for ($iteration = 0; $iteration -lt 50; $iteration++) {
     Assert-True ((Select-Fresh @(1..9) 'test:') -in @(1,2,3)) 'Freshness priority regressed'
 }
-Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); gestures=$gestureCount/$(2 * $Runs); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
+Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); topics=$($topicCoverage.Count); generations=$((@($generationCount.Keys | Sort-Object | ForEach-Object { $_ + $generationCount[$_] })) -join '/'); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); gestures=$gestureCount/$(2 * $Runs); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"

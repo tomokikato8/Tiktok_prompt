@@ -6,19 +6,19 @@ TikTok用とInstagram用の投稿を1回分つくるときの入口。細かい�
 
 | 依頼の言葉 | 作るもの |
 |---|---|
-| 「TikTok用を作って」 | 抽選結果の1人目（`platform` が TikTok・高校生）だけ |
+| 「TikTok用を作って」 | 抽選結果の1人目（`platform` が TikTok・高校生か大学生か20代）だけ |
 | 「インスタ用を作って」 | 抽選結果の2人目（`platform` が Instagram・社会人か50代）だけ |
 | 「生成して」「両方作って」 | 2人とも |
 | 「紹介回を作って」 | `draw.ps1 -Mode intro` で引き、頼まれた媒体の分 |
 
 | | TikTok | Instagram |
 |---|---|---|
-| 主人公 | 高校生 | 社会人（24〜49歳）か50代 |
+| 主人公 | 高校生・大学生・20代の順ぐり | 社会人（30〜49歳）か50代 |
 | 画像 | 縦9:16（1080×1920） | 全ページ縦4:5（1080×1350）。手帳と文字の大きさもそろえる |
 | 投稿文 | 1つ。本文200字まで | 1つ。本文280字まで。書き方の手順を必ず残す |
 | 保存先 | `delivery_YYYY-MM-DD/tiktok/` | `delivery_YYYY-MM-DD/instagram/` |
 
-TikTokに大人を、Instagramに高校生を出さない。同じ投稿文を両方に使わない。
+TikTokに30代以上を、Instagramに高校生・大学生・20代を出さない。同じ投稿文を両方に使わない。
 
 ## 読んだ人にどう思ってほしいか
 
@@ -33,9 +33,9 @@ TikTokに大人を、Instagramに高校生を出さない。同じ投稿文を�
 
 ## 作る順番
 
-1. GitHubの `main` の最新版を読む。`MUSE.md` → `daily_prompt.md` → `student_expression.md` → `design.md` → `visual_style.md` の順。大人を作る回は `adult_catalog.md` も読む。
+1. GitHubの `main` の最新版を読む。`MUSE.md` → `daily_prompt.md` → `student_expression.md` → `design.md` → `visual_style.md` の順。大学生と20代を作る回は `young_catalog.md`、社会人と50代を作る回は `adult_catalog.md` も読む。
 2. PCで `draw.ps1` を実行し、出力されたJSONを使う。題材・人物・ワークを自分で選び直さない。PCで実行できないときは作り始めず、抽選結果のJSONがほしいと本人に伝える。
-3. 抽選されたIDの項目だけを各カタログから引く。IDが101以上なら `adult_catalog.md`、100以下なら高校生用のカタログ。
+3. 抽選されたIDの項目だけを各カタログから引く。どのカタログかは `generation` で決まる。高校生は高校生用の各カタログ、大学生と20代は `young_catalog.md`、社会人と50代は `adult_catalog.md`。日常の出来事（`concern_key` が `moments:`）だけは、どの年代も `everyday_moments_50.md`。
 4. 先に文章をすべて書く。ノートの全文 → 表紙の2行 → 説明ページ → 投稿文の順。
 5. `student_expression.md` の「書き終えたら聞く二つの質問」に答え、「読み手にとっての自然さ」の表に当てはまる文を直し、「文章の量」の上限まで削る。調子は `caption_samples.md` に合わせる。
 6. 文章が決まってから、表紙・説明・ノートの画像を全ページ作る。決めた文章を一字も変えずに入れる。**表紙の向きは抽選結果の `cover_view`、手帳の角度は `note_view` の `direction` をそのまま使い、いつもの「右向きで下を見る」構図に戻さない。** `cover_gesture` が付いた回は、鼻にペンをのせるなどのなにげない動作を表紙に入れる。`null` の回は足さない。 参考画像は画風だけを見て、構図は写さない（`visual_style.md`）。同じ媒体の直前の表紙と並べ、向きが変わったことを確かめる。

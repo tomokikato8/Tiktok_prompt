@@ -7,6 +7,15 @@ param([string]$OutputPath, [string]$HistoryPath, [string]$Date,
     [ValidateSet('auto','intro','story')][string]$Mode = 'auto')
 
 $ErrorActionPreference = 'Stop'
+# 年代ごとの設定。TikTokは学生と20代、Instagramは30代以上。
+# topics / room / family / club は、その年代だけが使うカタログのID（1〜50台=高校生用、101〜=adult_catalog.md、121〜かつ若い世代=young_catalog.md）
+$GENERATION = [ordered]@{
+    '高校生' = @{ platform='TikTok';    source='highschool_concerns_free_sources.md'; age=@(16,18); room=1..50;    family=1..20;    club=1..50 }
+    '大学生' = @{ platform='TikTok';    source='young_catalog.md'; topics=151..170;    age=@(18,22); room=121..130; family=121..127; club=131..142 }
+    '20代'   = @{ platform='TikTok';    source='young_catalog.md'; topics=171..190;    age=@(22,29); room=131..140; family=131..138; club=143..154 }
+    '社会人' = @{ platform='Instagram'; source='adult_catalog.md'; topics=101..125;    age=@(30,49); room=101..110; family=101..110; club=101..115 }
+    '50代'   = @{ platform='Instagram'; source='adult_catalog.md'; topics=126..150;    age=@(50,59); room=111..120; family=111..120; club=116..130 }
+}
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $histPath = if ($HistoryPath) { $HistoryPath } else { Join-Path $dir 'history.jsonl' }
@@ -54,12 +63,13 @@ foreach ($record in $history) {
     foreach ($t in @($record.themes)) { if ($null -ne $t) { $themeLastUsed[[string]$t] = $idx } }
     foreach ($m in @($record.mechanical_pencils)) { if ($null -ne $m) { $mechanicalPencilLastUsed[[string]$m] = $idx } }
     foreach ($m in @($record.distinctive_marks)) { if ($null -ne $m) { $markLastUsed[[string]$m] = $idx } }
-    foreach ($g in @($record.generations)) { if ($null -ne $g) { $generationLastUsed[[string]$g] = $idx } }
     foreach ($a in @($record.intros)) { if ($null -ne $a) { $introLastUsed[[string]$a] = $idx } }
     # generations のない旧履歴は、すべて高校生（TikTok）の通常回
     $people = @(if ($null -ne $record.generations) { $record.generations } else { '高校生' })
     for ($j = 0; $j -lt $people.Count; $j++) {
-        $pf = $(if ($people[$j] -eq '高校生') { 'TikTok' } else { 'Instagram' })
+        $pf = $GENERATION[[string]$people[$j]].platform
+        if (-not $pf) { throw "履歴に知らない年代があります: $($people[$j])" }
+        $generationLastUsed[[string]$people[$j]] = $idx
         if ($null -ne $record.content_modes -and @($record.content_modes)[$j] -eq 'journaling_intro') {
             $storyDates[$pf] = @{}
             $introLastId[$pf] = [string]@($record.intros)[$j]
@@ -96,7 +106,7 @@ foreach ($family in $familyData.PSObject.Properties) {
         }
     }
 }
-$expectedKeys = @((@(1..90) + @(101..150) | ForEach-Object { "concerns:$_" }) + (1..50 | ForEach-Object { "moments:$_" }))
+$expectedKeys = @((@(1..90) + @(101..190) | ForEach-Object { "concerns:$_" }) + (1..50 | ForEach-Object { "moments:$_" }))
 if ($topicFamily.Count -ne $expectedKeys.Count) { throw '題材分類の件数が一致しません。' }
 foreach ($key in $expectedKeys) { if (-not $topicFamily.ContainsKey($key)) { throw "題材分類がありません: $key" } }
 foreach ($record in @($history | Select-Object -Last 7)) {
@@ -248,7 +258,7 @@ $CONCERN_CAT = @(
     @{ name='高校2年テーマ';       lo=61; hi=70; grade=2 }
     @{ name='高校3年テーマ';       lo=71; hi=80; grade=3 }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
-    # 101以上は大人用（adult_catalog.md）
+    # 101〜150は大人用（adult_catalog.md）、151〜190は大学生と20代用（young_catalog.md）
     @{ name='社会人・仕事';         lo=101; hi=110; works=@(2,10,9,1,5) }
     @{ name='社会人・人との距離';   lo=111; hi=116; works=@(10,1,3,2,5) }
     @{ name='社会人・暮らしとお金'; lo=117; hi=120; works=@(4,9,2,6) }
@@ -258,19 +268,35 @@ $CONCERN_CAT = @(
     @{ name='50代・親と実家';   lo=140; hi=143; works=@(3,2,6,5) }
     @{ name='50代・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1) }
     @{ name='50代・これから';   lo=148; hi=150; works=@(6,7,8) }
+    @{ name='大学生・授業';           lo=151; hi=155 }
+    @{ name='大学生・友達とサークル'; lo=156; hi=160 }
+    @{ name='大学生・暮らしとバイト'; lo=161; hi=165 }
+    @{ name='大学生・これから';       lo=166; hi=170 }
+    @{ name='20代・仕事';             lo=171; hi=176 }
+    @{ name='20代・人との距離';       lo=177; hi=181 }
+    @{ name='20代・暮らしとお金';     lo=182; hi=186 }
+    @{ name='20代・自分のこと';       lo=187; hi=190 }
     # 悩みではない回。everyday_moments_50.md から引く
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
 # 相手の言動で傷ついた題材だけに許しのワーク(14)を足す。いじめ・暴力・家庭内の加害は題材にない前提。
 $TOPIC_EXTRA_WORK = @{ 24=@(14); 32=@(14); 45=@(14) }
-# 学年専用題材は内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
-$GRADE_CONCERN_WORK = @{
+# 学年専用の題材と、大学生・20代の題材は、内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
+$TOPIC_WORK = @{
     51=@(1,2,3,10); 52=@(1,2,3,10); 53=@(1,4,10);   54=@(1,2,9,10); 55=@(4,5,9)
     56=@(2,9,10);   57=@(3,5,10);   58=@(2,3,6,10); 59=@(2,3,5,10); 60=@(1,2,3,10)
     61=@(1,2,3,10); 62=@(3,5,10);   63=@(6,7,8,10); 64=@(2,6,7,8,9); 65=@(2,8,9)
     66=@(2,3,6,9,10); 67=@(1,3,10); 68=@(3,5,6);    69=@(5,6,7,9,10); 70=@(1,2,3,8)
     71=@(1,2,6,9,10); 72=@(2,6,7,10); 73=@(1,2,4,5,10); 74=@(1,3,6,10); 75=@(3,6,9,10)
     76=@(1,3,6,9,10); 77=@(4,5,6,7,8,9); 78=@(2,3,5,6,10); 79=@(1,3,4,10); 80=@(4,5,6)
+    151=@(10,9,7,2); 152=@(2,9,4);  153=@(2,9,1);   154=@(10,3,1);  155=@(7,5,4)
+    156=@(3,1,2,4); 157=@(3,6,10);  158=@(1,10,4);  159=@(3,5,6);   160=@(3,6,2,9)
+    161=@(9,4,2);   162=@(3,10,5);  163=@(9,2,6);   164=@(10,1,2);  165=@(9,6,4)
+    166=@(1,6,3);   167=@(8,2,7);   168=@(1,2,6,8); 169=@(6,7,8);   170=@(4,6,7,8,5)
+    171=@(2,10,9);  172=@(3,9,2);   173=@(2,9,10);  174=@(1,10,8,2); 175=@(10,1); 176=@(4,8,3)
+    177=@(1,6,3,5); 178=@(3,10,5);  179=@(3,10,2);  180=@(5,9,4);   181=@(4,3,6)
+    182=@(4,9,6);   183=@(7,9,6);   184=@(4,2,9);   185=@(4,5,9);   186=@(9,7,3)
+    187=@(6,1,7);   188=@(7,8,6,5); 189=@(6,1,3,8); 190=@(7,6,4)
 }
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'; 14='A'
@@ -285,9 +311,9 @@ foreach ($i in 3,6,7,15,21,26,27,42,44,46)                                 { $MO
 foreach ($i in 1,2,8,9,10,13,14,17,23,24,29,31,33,36,37,38,39,45,47,48,49) { $MOMENT_KIND[$i] = '笑い' }
 foreach ($i in 4,5,11,20,25,34,50)                                         { $MOMENT_KIND[$i] = '温かい' }
 foreach ($i in 12,16,18,19,22,28,30,32,35,40,41,43)                        { $MOMENT_KIND[$i] = '無' }
-# 学校の場面を前提にしない出来事だけを大人に使う
+# 高校の場面を前提にしない出来事だけを、大学生以上に使う
 $ADULT_MOMENTS = @(16,17,18,19,20,21,22,24,27,29,30,31,33,35,36,37,38,39,40,42,43,44,45,47,48)
-# 大人の手元にもなじむ、柄の控えめなシャーペン
+# 社会人・50代の手元にもなじむ、柄の控えめなシャーペン
 $ADULT_PENCILS = @(3,8,10,11,14,18,20,25,27,28)
 # --- 最終使用が古い順に並べ、古い側の1/3から引く。未使用が最優先、同順位は乱数で崩す ---
 # 「直近N回を避ける」方式は、札1件あたりの確率が小さいと窓に入らず効かない。
@@ -329,20 +355,46 @@ function Get-CompatibleWorks($source, $id) {
             '無'     { return @(11,12,13) }
         }
     }
-    if ($GRADE_CONCERN_WORK.ContainsKey([int]$id)) { return @($GRADE_CONCERN_WORK[[int]$id]) }
+    if ($TOPIC_WORK.ContainsKey([int]$id)) { return @($TOPIC_WORK[[int]$id]) }
     $meta = Get-ConcernMeta $id
     return @(@($meta.works) + @($TOPIC_EXTRA_WORK[[int]$id] | Where-Object { $null -ne $_ }))
 }
 
-# --- 大人の題材・家族・部屋・仕事の食い違いを防ぐ（IDは adult_catalog.md） ---
+# --- 題材・家族・部屋・日中の過ごし方の食い違いを防ぐ（101〜150番台の大人は adult_catalog.md、大学生と20代は young_catalog.md） ---
 $TOPIC_FAMILY = @{
     114=@(101,102,103,108,109,110); 115=@(101,103,104,105,106,107,108,109,110); 119=@(101,103,104,108,109,110)
     133=@(114); 134=@(112,113,114,118,119); 135=@(111,112,113,114,117,120); 136=@(112,118)
     137=@(111,112,113,114,117,120); 138=@(115,119)
     140=@(111,112,113,114,115,118,119,120); 141=@(111,112,113,114,115,118,119,120); 142=@(111,112,113,114,115,118,119,120)
+    158=@(121,125); 161=@(121); 162=@(121,125,126)
+    177=@(131,132,134,135,136,138); 179=@(131,132,134,135,136,138); 180=@(131,133,134,135,136,137,138); 186=@(131,133,134,135,137,138)
 }
-function Test-AdultFamily($topic, $family) { return (-not $TOPIC_FAMILY.ContainsKey($topic)) -or ($family -in $TOPIC_FAMILY[$topic]) }
-function Test-AdultClub($topic, $family, $club) {
+# 日中の過ごし方が決まっている題材
+$TOPIC_CLUB = @{
+    151=@(131,132,133,134,135,136,137,138,139,140); 155=@(131,132,133,134,135,136,137,138,139,140)
+    157=@(131,136); 163=@(131,132,135,136,138,139,141); 164=@(131,132,135,136,138,139,141)
+    166=@(131,132,133,135,136,137,138,139,140,142); 167=@(131,132,133,135,136,137,138,139,140,142); 168=@(131,132,133,135,136,137,138,139,140,142)
+    171=@(143,144,148,151,152,153); 174=@(143,144,145,146,147,148,149,150,151,152); 189=@(143,144,145,146,147,148,149,150,151,152,153)
+}
+# 年代の幅より狭い年齢でしか成り立たないもの（最小, 最大）。友達の結婚と乳幼児のいる家族は30代まで
+$AGE_LIMIT = @{
+    'topic:111'=@(30,39); 'family:105'=@(30,39)
+    'topic:166'=@(20,22); 'topic:167'=@(20,22); 'topic:168'=@(21,22); 'topic:170'=@(20,20); 'club:141'=@(18,20); 'club:142'=@(21,22)
+    'topic:171'=@(22,23); 'topic:172'=@(22,24); 'topic:176'=@(22,25); 'topic:177'=@(25,29); 'topic:187'=@(24,29)
+    'club:143'=@(22,24); 'club:154'=@(24,29); 'family:137'=@(25,29)
+}
+# 条件をすべて満たす年齢の一覧。1つもなければ、その組み合わせは使えない
+function Get-FitAges($range, $topic, $family, $club) {
+    $lo = $range[0]; $hi = $range[1]
+    foreach ($key in @("topic:$topic", "family:$family", "club:$club")) {
+        if ($AGE_LIMIT.ContainsKey($key)) { $lo = [Math]::Max($lo, $AGE_LIMIT[$key][0]); $hi = [Math]::Min($hi, $AGE_LIMIT[$key][1]) }
+    }
+    if ($lo -gt $hi) { return @() }
+    return @($lo..$hi)
+}
+function Test-FitFamily($topic, $family) { return (-not $TOPIC_FAMILY.ContainsKey($topic)) -or ($family -in $TOPIC_FAMILY[$topic]) }
+function Test-FitClub($topic, $family, $club) {
+    if ($TOPIC_CLUB.ContainsKey($topic) -and $club -notin $TOPIC_CLUB[$topic]) { return $false }
     if ($club -eq 114 -and $family -notin @(105,106,107)) { return $false }        # 育児の時短勤務
     if (($club -eq 130) -ne ($family -eq 119)) { return $false }                    # 単身赴任
     if ((($topic -ge 101 -and $topic -le 110) -or $topic -eq 116) -and $club -eq 115) { return $false } # 仕事の題材
@@ -352,7 +404,7 @@ function Test-AdultClub($topic, $family, $club) {
     if ($topic -eq 132 -and $club -in @(118,129)) { return $false }                 # 定年がある
     return $true
 }
-function Test-AdultRoom($family, $room) {
+function Test-FitRoom($family, $room) {
     switch ($room) {
         101 { return $family -in @(101,110) }      # ワンルーム
         105 { return $family -eq 102 }             # 実家の部屋
@@ -360,7 +412,19 @@ function Test-AdultRoom($family, $room) {
         113 { return $family -eq 114 }             # 家を出た子どもの机
         118 { return $family -eq 119 }             # 単身赴任先
         120 { return $family -in @(116,117) }      # 実家の茶の間
+        121 { return $family -eq 121 }             # 大学生のワンルーム
+        122 { return $family -eq 125 }             # 学生寮
+        123 { return $family -in @(122,123,124,127) } # 実家・祖父母の家の自分の部屋
+        128 { return $family -in @(121,126) }      # 台所とつながった部屋
+        129 { return $family -in @(123,126) }      # きょうだいと分け合う部屋
+        130 { return $family -in @(121,126) }      # 古いアパート
+        131 { return $family -in @(131,138) }      # 20代のワンルーム
+        135 { return $family -eq 132 }             # 実家の勉強机
+        136 { return $family -eq 136 }             # 会社の寮
+        138 { return $family -in @(133,134,135,137) } # 二人暮らしの食卓
+        139 { return $family -notin @(132,136) }   # 引っ越しの段ボール
     }
+    if ($room -in @(132,134,140) -and $family -eq 136) { return $false } # 会社の寮に居間や台所はない
     return $family -ne 119
 }
 
@@ -405,14 +469,16 @@ $usePlay = ('journaling_intro' -notin $contentModes) -and (-not $playLastRun) -a
 $postTypes = @('セルフワーク','セルフワーク')
 if ($usePlay) { $postTypes[(Get-Random -Minimum 0 -Maximum 2)] = '手帳を楽しむ' }
 
-# 投稿タイプの次に年代を確定する。1人目は学生（TikTok用）、2人目は大人（Instagram用）。
-# 大人は、社会人と50代のうち使用が古いほうを選ぶ。
-$adultLast = @('社会人','50代' | ForEach-Object { if ($generationLastUsed.ContainsKey($_)) { $generationLastUsed[$_] } else { -1 } })
-if ($adultLast[0] -eq $adultLast[1]) { $adult = Get-Random -InputObject @('社会人','50代') }
-elseif ($adultLast[0] -lt $adultLast[1]) { $adult = '社会人' } else { $adult = '50代' }
-$generations = @('高校生', $adult)
-$grades = @((Get-Random -Minimum 1 -Maximum 4), $null)
-$ages   = @((15 + $grades[0]), $(if ($adult -eq '社会人') { Get-Random -Minimum 24 -Maximum 50 } else { Get-Random -Minimum 50 -Maximum 60 }))
+# 投稿タイプの次に年代を確定する。1人目はTikTok用（高校生・大学生・20代）、2人目はInstagram用（社会人・50代）。
+# 媒体ごとに、使用が最も古い年代を選ぶ。同じ古さなら乱数で決めるので、続ければ順ぐりになる。
+$generations = @($platforms | ForEach-Object {
+    $pf = $_
+    @($GENERATION.Keys | Where-Object { $GENERATION[$_].platform -eq $pf } | Sort-Object `
+        @{ Expression = { if ($generationLastUsed.ContainsKey($_)) { $generationLastUsed[$_] } else { -1 } } }, `
+        @{ Expression = { Get-Random } })[0]
+})
+# 学年は高校生だけに付ける。年齢は、題材・家族・日中の過ごし方が決まったあとに選ぶ
+$grades = @($generations | ForEach-Object { if ($_ -eq '高校生') { Get-Random -Minimum 1 -Maximum 4 } else { 0 } })
 
 function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen, $onlyWorks) {
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
@@ -425,8 +491,8 @@ function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen, $only
                 $source = 'everyday_moments_50.md'
                 $pool = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in @('発見','笑い','温かい') })
             } elseif ($gen -ne '高校生') {
-                $source = 'adult_catalog.md'
-                $pool = $(if ($gen -eq '社会人') { @(101..125) } else { @(126..150) })
+                $source = $GENERATION[$gen].source
+                $pool = @($GENERATION[$gen].topics)
             } elseif ($roll -le 70) {
                 $source = 'highschool_concerns_free_sources.md'
                 $lo = 51 + (($grade - 1) * 10)
@@ -511,7 +577,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $n = $intros[$i]
     $introOut[$i] = [ordered]@{
         id = $n.id; kind = $n.kind; title = $n.title
-        hook = $(if ($platforms[$i] -eq 'TikTok') { $n.hook_student } else { $n.hook_adult })
+        hook = $(if ($generations[$i] -eq '大学生' -and $n.hook_campus) { $n.hook_campus } elseif ($generations[$i] -in @('高校生','大学生')) { $n.hook_student } else { $n.hook_adult })
         fact = $n.fact; limit = $n.limit; steps = @($n.steps); starter = $n.starter; source = $n.source; url = $n.url
     }
 }
@@ -519,24 +585,26 @@ for ($i = 0; $i -lt 2; $i++) {
 # --- 各軸を重複なしで抽選。人物は配信ごとに新しく作る ---
 $bmiPool  = @(18.5, 20, 22, 24, 26) | Sort-Object { Get-Random }
 $genders  = @('男子','女子','中性的') | Sort-Object { Get-Random }
-$genders[1] = @{ '男子'='男性'; '女子'='女性'; '中性的'='中性的' }[$genders[1]]
+for ($i = 0; $i -lt 2; $i++) { if ($generations[$i] -ne '高校生') { $genders[$i] = @{ '男子'='男性'; '女子'='女性'; '中性的'='中性的' }[$genders[$i]] } }
 $mbtis    = @($MBTI | Sort-Object { Get-Random } | Select-Object -First 2)
 $faces    = Draw-Distinct 100 2
 # 顔13軸は2人で全軸異なる値にする
 $faceDraws = [ordered]@{}
 foreach ($axis in $FACE_AXES.Keys) { $faceDraws[$axis] = @(Draw-TwoDistinctValues $FACE_AXES[$axis]) }
-# 1人目は高校生用カタログ、2人目は adult_catalog.md（IDは101以上）から引く
-$adultRange = $(if ($adult -eq '社会人') { @{ room=101..110; family=101..110; club=101..115 } } else { @{ room=111..120; family=111..120; club=116..130 } })
-# 大人は、題材 → 家族 → 部屋・日中の過ごし方の順に、食い違わないものだけを残す
-$adultTopic = $(if ($sources[1] -eq 'adult_catalog.md') { [int]$concerns[1] } else { 0 })
-$adultFamily = Get-Random -InputObject @($adultRange.family | Where-Object { Test-AdultFamily $adultTopic $_ })
-# 友達の結婚の題材と、乳幼児のいる家族は、30代までの年齢にする
-if (($adultTopic -eq 111 -or $adultFamily -eq 105) -and $ages[1] -ge 40) { $ages[1] = Get-Random -Minimum 27 -Maximum 40 }
-$adultClub   = Get-Random -InputObject @($adultRange.club | Where-Object { Test-AdultClub $adultTopic $adultFamily $_ })
-$adultRoom   = Get-Random -InputObject @($adultRange.room | Where-Object { Test-AdultRoom $adultFamily $_ })
-$rooms    = @((Get-Random -Minimum 1 -Maximum 51), $adultRoom)
-$families = @((Get-Random -Minimum 1 -Maximum 21), $adultFamily)
-$clubs    = @((Get-Random -Minimum 1 -Maximum 51), $adultClub)
+# 年代ごとのカタログから、題材 → 家族 → 日中の過ごし方 → 部屋 → 年齢 の順に、食い違わないものだけを残して引く
+$ages = @(); $rooms = @(); $families = @(); $clubs = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $g = $GENERATION[$generations[$i]]
+    $topicId = $(if ($generations[$i] -ne '高校生' -and $sources[$i] -eq $g.source) { [int]$concerns[$i] } else { 0 })
+    $family = Get-Random -InputObject @($g.family | Where-Object {
+        $f = $_
+        (Test-FitFamily $topicId $f) -and @($g.club | Where-Object { (Test-FitClub $topicId $f $_) -and @(Get-FitAges $g.age $topicId $f $_).Count -gt 0 }).Count -gt 0
+    })
+    $club = Get-Random -InputObject @($g.club | Where-Object { (Test-FitClub $topicId $family $_) -and @(Get-FitAges $g.age $topicId $family $_).Count -gt 0 })
+    $families += $family; $clubs += $club
+    $rooms += (Get-Random -InputObject @($g.room | Where-Object { Test-FitRoom $family $_ }))
+    $ages += $(if ($generations[$i] -eq '高校生') { 15 + $grades[$i] } else { Get-Random -InputObject @(Get-FitAges $g.age $topicId $family $club) })
+}
 $marks = @()
 for ($i = 0; $i -lt 2; $i++) {
     $marks += ,@(Select-Marks $faceDraws['hair_silhouette'][$i] $faceDraws['brow_shape'][$i] $bmiPool[$i] @($marks | ForEach-Object { $_ }) $generations[$i])
@@ -551,7 +619,7 @@ for ($i = 0; $i -lt 2; $i++) {
 }
 $mechanicalPencils = @()
 for ($i = 0; $i -lt 2; $i++) {
-    $pencilIds = $(if ($generations[$i] -eq '高校生') { @(1..$MECHANICAL_PENCIL.Count) } else { $ADULT_PENCILS })
+    $pencilIds = $(if ($platforms[$i] -eq 'TikTok') { @(1..$MECHANICAL_PENCIL.Count) } else { $ADULT_PENCILS })
     $mechanicalPencilPool = @($pencilIds | Where-Object { $_ -notin $mechanicalPencils })
     $mechanicalPencils += (Select-FreshByMap $mechanicalPencilPool $mechanicalPencilLastUsed)
 }
@@ -617,7 +685,7 @@ for ($i = 0; $i -lt 2; $i++) {
 $monthCal = $calendar.months.([string]$month)
 $profiles = @()
 for ($i = 0; $i -lt 2; $i++) {
-    $g = $grades[$i]
+    $g = $(if ($grades[$i]) { $grades[$i] } else { $null })
     $p = [ordered]@{
         person       = $i + 1
         platform     = $platforms[$i]
@@ -637,7 +705,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['room']         = $rooms[$i]
     $p['family']       = $families[$i]
     $p['club']         = $clubs[$i]
-    $p['season_events'] = $(if ($generations[$i] -eq '高校生') { @(@($monthCal.common) + @($monthCal.grade.([string]$g))) } else { @($monthCal.adult) })
+    $p['season_events'] = $(if ($generations[$i] -eq '高校生') { @(@($monthCal.common) + @($monthCal.grade.([string]$g))) } elseif ($generations[$i] -eq '大学生') { @($monthCal.campus) } else { @($monthCal.adult) })
     $p['concern_category'] = $catNames[$i]
     $p['concern']          = $concerns[$i]
     $p['concern_source']   = $sources[$i]
@@ -667,6 +735,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['note_pages']   = $(if ($introOut[$i]) { 2 } else { Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]] })
     $isPlay = $GROUP[$works[$i]] -eq 'D'
     $p['stickers']     = $(if ($generations[$i] -eq '高校生') { if ($isPlay) { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 } }
+                           elseif ($platforms[$i] -eq 'TikTok') { if ($isPlay) { Get-Random -Minimum 4 -Maximum 8 } else { Get-Random -Minimum 1 -Maximum 5 } }
                            elseif ($isPlay) { Get-Random -Minimum 3 -Maximum 6 } else { Get-Random -Minimum 0 -Maximum 3 })
     $profiles += $p
 }
