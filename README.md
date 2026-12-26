@@ -15,6 +15,7 @@
 | ファイル | 役割 |
 |---|---|
 | `MUSE.md` | MuseがTikTok用・Instagram用を作るときの入口 |
+| `journaling_intros.json` | 4日に1度の紹介回の材料（研究10・やり方10） |
 | `caption_samples.md` | 本人が確認した文章の見本3本 |
 | `daily_prompt.md` | 日次手順。おおもとのプロンプト。これを起点にする |
 | `student_expression.md` | 年代と媒体ごとの表紙・ノート・投稿文の表現基準と公開前の確認 |

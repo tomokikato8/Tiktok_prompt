@@ -37,7 +37,7 @@ Museは `MUSE.md` から読み始める。
 | `mechanical_pencil_designs_30.md` | シャーペン30種の見た目 |
 | `MUSE.md` | Museが媒体別に作るときの入口 |
 | `caption_samples.md` | 本人が確認した文章の見本 |
-| `journaling_angles.json` | 解説の切り口の候補 |
+| `journaling_intros.json` | 4日に1度の紹介回の材料（研究10・やり方10。研究は論文の要旨で確認ずみ） |
 | その他のカタログ | 抽選したIDの候補データ。手順や文体を上書きしない |
 
 同じルールを複数のファイルで再定義しない。`reference/` は経緯の保存用で、生成時には読まない。`voice_profiles.md`、`emotion_profiles.md`、`world_and_tone.md` は正本への案内のみ。

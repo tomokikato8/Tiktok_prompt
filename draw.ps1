@@ -2,7 +2,9 @@
 # 使い方: powershell -ExecutionPolicy Bypass -File draw.ps1
 
 [CmdletBinding()]
-param([string]$OutputPath, [string]$HistoryPath, [string]$Date)
+param([string]$OutputPath, [string]$HistoryPath, [string]$Date,
+    # auto = 4日に1度だけ紹介回。intro / story は、ユーザーが指定したときに使う
+    [ValidateSet('auto','intro','story')][string]$Mode = 'auto')
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -23,7 +25,9 @@ $themeLastUsed = @{}  # 手帳テーマごとの最終使用回
 $mechanicalPencilLastUsed = @{} # シャーペンの最終使用回
 $markLastUsed = @{}  # 遠目で分かる特徴ごとの最終使用回
 $generationLastUsed = @{} # 年代ごとの最終使用回
-$angleLastUsed = @{} # 解説の切り口ごとの最終使用回。旧履歴は空として扱う
+$introLastUsed = @{} # 紹介回の項目ごとの最終使用回
+$introLastId = @{}   # 媒体ごとの、直前の紹介回の項目
+$storyDates = @{ 'TikTok'=@{}; 'Instagram'=@{} } # 媒体ごとの、直前の紹介回より後に通常回を作った日
 # Read history once. Invalid lines are reported rather than silently losing diversity.
 $history = @()
 if (Test-Path $histPath) {
@@ -46,7 +50,17 @@ foreach ($record in $history) {
     foreach ($m in @($record.mechanical_pencils)) { if ($null -ne $m) { $mechanicalPencilLastUsed[[string]$m] = $idx } }
     foreach ($m in @($record.distinctive_marks)) { if ($null -ne $m) { $markLastUsed[[string]$m] = $idx } }
     foreach ($g in @($record.generations)) { if ($null -ne $g) { $generationLastUsed[[string]$g] = $idx } }
-    foreach ($a in @($record.explanation_angles)) { if ($null -ne $a) { $angleLastUsed[[string]$a] = $idx } }
+    foreach ($a in @($record.intros)) { if ($null -ne $a) { $introLastUsed[[string]$a] = $idx } }
+    # generations のない旧履歴は、すべて高校生（TikTok）の通常回
+    $people = @(if ($null -ne $record.generations) { $record.generations } else { '高校生' })
+    for ($j = 0; $j -lt $people.Count; $j++) {
+        $pf = $(if ($people[$j] -eq '高校生') { 'TikTok' } else { 'Instagram' })
+        if ($null -ne $record.content_modes -and @($record.content_modes)[$j] -eq 'journaling_intro') {
+            $storyDates[$pf] = @{}
+            $introLastId[$pf] = [string]@($record.intros)[$j]
+            $storyDates[$pf]['intro_date'] = [string]$record.date
+        } elseif ($record.date) { $storyDates[$pf]['d' + $record.date] = $true }
+    }
     $idx++
 }
 foreach ($record in @($history | Select-Object -Last 3)) {
@@ -349,23 +363,33 @@ $bright = @(4,5,7,8,9)
 $other  = @(6)
 $play   = @(11,12,13)
 
-function Select-ContentMode {
-    if ((Get-Random -Minimum 0 -Maximum 100) -lt 20) { return 'journaling_explainer' }
+# 紹介回は媒体ごとに4日に1度。通常回を3日ぶん作ったら、次の日を紹介回にする。
+# 日数は「作った日」で数えるので、休んだ日があっても紹介回ばかりにならない。
+$platforms = @('TikTok','Instagram')
+function Select-ContentMode($pf) {
+    if ($Mode -eq 'intro') { return 'journaling_intro' }
+    if ($Mode -eq 'story') { return 'story' }
+    $todayKey = $today.ToString('yyyy-MM-dd')
+    if ($storyDates[$pf]['intro_date'] -eq $todayKey) { return 'story' }
+    $days = @($storyDates[$pf].Keys | Where-Object { $_ -like 'd*' -and $_ -ne ('d' + $todayKey) }).Count
+    if ($days -ge 3) { return 'journaling_intro' }
     return 'story'
 }
-# 回単位で一度だけ抽選。題材・ワークの再試行によって20%を変えない。
-$contentMode = Select-ContentMode
+$contentModes = @($platforms | ForEach-Object { Select-ContentMode $_ })
 # Windows PowerShell 5.1 は JSON 配列を1要素として流すため、括弧で展開してから配列にする。
-$angleCatalog = @((Get-Content (Join-Path $dir 'journaling_angles.json') -Raw -Encoding utf8 | ConvertFrom-Json) | ForEach-Object { $_ })
-if ($angleCatalog.Count -lt 2 -or @($angleCatalog.id | Sort-Object -Unique).Count -ne $angleCatalog.Count) {
-    throw '解説の切り口には重複のないIDが2件以上必要です。'
+$introCatalog = @((Get-Content (Join-Path $dir 'journaling_intros.json') -Raw -Encoding utf8 | ConvertFrom-Json) | ForEach-Object { $_ })
+if (@($introCatalog.id | Sort-Object -Unique).Count -ne $introCatalog.Count) { throw '紹介回のIDが重複しています。' }
+# 研究の紹介とやり方の紹介を交互にする
+# 使用が古いものを優先する。それで組み合わせが作れないとき（$wide）は、全候補から選ぶ
+function Select-Intro($pf, $exclude, $wide) {
+    $lastKind = ($introCatalog | Where-Object { $_.id -eq $introLastId[$pf] }).kind
+    $ids = @($introCatalog | Where-Object { $pf -in $_.platforms -and $_.kind -ne $lastKind -and $_.id -notin $exclude } | ForEach-Object { $_.id })
+    $picked = $(if ($wide) { Get-Random -InputObject $ids } else { Select-FreshByMap $ids $introLastUsed })
+    return ($introCatalog | Where-Object { $_.id -eq $picked })
 }
-foreach ($angle in $angleCatalog) {
-    if (-not $angle.id -or -not $angle.title -or -not $angle.focus) { throw '解説候補の必須項目がありません。' }
-}
-# 手帳回は通常回かつ前回なしの場合1/3、最大1人、連続配信にはしない。
+# 手帳回は、2人とも通常回かつ前回なしの場合に1/2。最大1人、連続配信にはしない。
 $playLastRun = @($lastWorks | Where-Object { $_ -in $play }).Count -gt 0
-$usePlay = ($contentMode -eq 'story') -and (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
+$usePlay = ('journaling_intro' -notin $contentModes) -and (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 3) -eq 1)
 $postTypes = @('セルフワーク','セルフワーク')
 if ($usePlay) { $postTypes[(Get-Random -Minimum 0 -Maximum 2)] = '手帳を楽しむ' }
 
@@ -375,11 +399,10 @@ $adultLast = @('社会人','50代' | ForEach-Object { if ($generationLastUsed.Co
 if ($adultLast[0] -eq $adultLast[1]) { $adult = Get-Random -InputObject @('社会人','50代') }
 elseif ($adultLast[0] -lt $adultLast[1]) { $adult = '社会人' } else { $adult = '50代' }
 $generations = @('高校生', $adult)
-$platforms   = @('TikTok','Instagram')
 $grades = @((Get-Random -Minimum 1 -Maximum 4), $null)
 $ages   = @((15 + $grades[0]), $(if ($adult -eq '社会人') { Get-Random -Minimum 24 -Maximum 50 } else { Get-Random -Minimum 50 -Maximum 60 }))
 
-function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen) {
+function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen, $onlyWorks) {
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
         if ($postType -eq '手帳を楽しむ') {
             $source = 'everyday_moments_50.md'
@@ -411,6 +434,7 @@ function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen) {
             if ($gen -ne '高校生' -and $source -eq 'everyday_moments_50.md' -and $_ -notin $ADULT_MOMENTS) { return $false }
             if (-not (Test-InSeason $key)) { return $false }
             $compatible = @(Get-CompatibleWorks $source $_)
+            if ($onlyWorks) { return @($compatible | Where-Object { $_ -in $onlyWorks }).Count -gt 0 }
             if ($requireBright) { return @($compatible | Where-Object { $_ -in $bright }).Count -gt 0 }
             return $compatible.Count -gt 0
         })
@@ -432,11 +456,16 @@ function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen) {
 $works = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @()
 $drawOk = $false
 for ($try = 0; $try -lt 400; $try++) {
-    $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @()
+    $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @(); $intros = @($null, $null)
     for ($k = 0; $k -lt 2; $k++) {
         $requireBright = $usePlay -and $postTypes[$k] -eq 'セルフワーク'
-        $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright $generations[$k]
-        $availableWorks = @($topic.compatible_works | Where-Object { $_ -notin $cand })
+        $onlyWorks = @()
+        if ($contentModes[$k] -eq 'journaling_intro') {
+            $intros[$k] = Select-Intro $platforms[$k] @($intros | Where-Object { $_ } | ForEach-Object { $_.id }) ($try -ge 60)
+            $onlyWorks = @($intros[$k].works)
+        }
+        $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright $generations[$k] $onlyWorks
+        $availableWorks = @($topic.compatible_works | Where-Object { $_ -notin $cand -and ($onlyWorks.Count -eq 0 -or $_ -in $onlyWorks) })
         if ($availableWorks.Count -eq 0) { break }
         $w = Select-FreshByMap $availableWorks $workLastUsed
         $cand += $w
@@ -463,13 +492,15 @@ if (-not $drawOk) {
     throw '投稿タイプ→学年→題材→ワークの制約を満たす抽選に失敗しました。'
 }
 
-$explanations = @($null, $null)
-if ($contentMode -eq 'journaling_explainer') {
-    $selectedAngles = @()
-    for ($i = 0; $i -lt 2; $i++) {
-        $angleId = Select-FreshByMap @($angleCatalog.id | Where-Object { $_ -notin $selectedAngles }) $angleLastUsed
-        $selectedAngles += $angleId
-        $explanations[$i] = $angleCatalog | Where-Object id -eq $angleId
+# 紹介回の材料。冒頭の場面（hook）は、その媒体の年代に合うほうだけを渡す
+$introOut = @($null, $null)
+for ($i = 0; $i -lt 2; $i++) {
+    if ($contentModes[$i] -ne 'journaling_intro') { continue }
+    $n = $intros[$i]
+    $introOut[$i] = [ordered]@{
+        id = $n.id; kind = $n.kind; title = $n.title
+        hook = $(if ($platforms[$i] -eq 'TikTok') { $n.hook_student } else { $n.hook_adult })
+        fact = $n.fact; limit = $n.limit; steps = @($n.steps); starter = $n.starter; source = $n.source; url = $n.url
     }
 }
 
@@ -551,8 +582,8 @@ for ($i = 0; $i -lt 2; $i++) {
         platform     = $platforms[$i]
         generation   = $generations[$i]
         post_type    = $postTypes[$i]
-        content_mode = $contentMode
-        explanation  = $explanations[$i]
+        content_mode = $contentModes[$i]
+        intro        = $introOut[$i]
         grade        = $g
         age          = $ages[$i]
         gender       = $genders[$i]
@@ -588,7 +619,8 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['mechanical_pencil_design'] = $MECHANICAL_PENCIL[$mechanicalPencils[$i] - 1]
     $p['voice_person'] = $vPerson[$i]
     $p['pronoun']      = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
-    $p['note_pages']   = (Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]])
+    # 紹介回は、表紙・知る・やり方・書いてみた、の4枚に固定する
+    $p['note_pages']   = $(if ($introOut[$i]) { 2 } else { Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]] })
     $isPlay = $GROUP[$works[$i]] -eq 'D'
     $p['stickers']     = $(if ($generations[$i] -eq '高校生') { if ($isPlay) { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 } }
                            elseif ($isPlay) { Get-Random -Minimum 3 -Maximum 6 } else { Get-Random -Minimum 0 -Maximum 3 })
@@ -596,13 +628,13 @@ for ($i = 0; $i -lt 2; $i++) {
 }
 
 $out = [ordered]@{
-    schema_version = 5
+    schema_version = 6
     date          = $today.ToString('yyyy-MM-dd')
     run           = 'regular'
     random_method = 'PowerShell Get-Random'
     month         = $month
-    content_mode  = $contentMode
-    selection_order = @('content_mode','post_type','generation','grade','topic','work','explanation_angle','person','distinctive_marks','notebook_theme','mechanical_pencil')
+    content_modes = $contentModes
+    selection_order = @('content_mode','post_type','generation','grade','intro','topic','work','person','distinctive_marks','notebook_theme','mechanical_pencil')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns

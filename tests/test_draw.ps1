@@ -45,6 +45,13 @@ $allFamilies = @{}; $workCoverage = @{}; $pencilCoverage = @{}
 $retiredFields = @('voice_ending','voice_doubt','voice_rewrite','voice_detail','voice_tempo','emotion_kind','emotion_body','emotion_arc','use_emotion_word','use_body','stray_line','entry_style')
 $faceAxes = @('face_shape','eye_shape','eye_size','eye_spacing','eyelid','eye_tail','iris_visibility','brow_shape','nose_shape','mouth_shape','skin_tone','hair_silhouette','smile_style')
 $calendar = Get-Content (Join-Path $repoRoot 'school_calendar.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$introCatalog = @((Get-Content (Join-Path $repoRoot 'journaling_intros.json') -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })
+foreach ($n in $introCatalog) {
+    Assert-True ($n.id -and $n.title -and $n.fact -and $n.limit -and $n.starter -and @($n.steps).Count -le 3 -and $n.kind -in @('研究','やり方')) "Incomplete intro: $($n.id)"
+    Assert-True ($n.kind -ne '研究' -or ($n.source -and $n.url -like 'https://doi.org/*')) "Research without a source: $($n.id)"
+    foreach ($pf in @($n.platforms)) { Assert-True ([bool]$(if ($pf -eq 'TikTok') { $n.hook_student } else { $n.hook_adult })) "Missing hook: $($n.id)" }
+}
+$sinceIntro = @{ TikTok=0; Instagram=0 }; $introKinds = @{}; $introIds = @{}
 $markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     # Walk through the 2026 school year so seasonal filtering and every month are exercised.
@@ -52,7 +59,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     & $drawScript -HistoryPath $testHistory -OutputPath $testOutput -Date $runDate.ToString('yyyy-MM-dd') | Out-Null
     $sample = Get-Content $testOutput -Raw -Encoding UTF8 | ConvertFrom-Json
     $people = @($sample.profiles)
-    Assert-True ($sample.schema_version -eq 5 -and $people.Count -eq 2) 'Schema or profile count mismatch'
+    Assert-True ($sample.schema_version -eq 6 -and $people.Count -eq 2) 'Schema or profile count mismatch'
     Assert-True (@($people | Where-Object group -eq 'A').Count -le 1) 'Too many A'
     Assert-True (@($people | Where-Object group -eq 'B').Count -ge 1) 'B is missing'
     Assert-True (@($people | Where-Object group -eq 'D').Count -le 1) 'Too many D'
@@ -71,6 +78,18 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     $allMarks = @($people | ForEach-Object { @($_.distinctive_marks) })
     Assert-True ($allMarks.Count -eq 4 -and @($allMarks | Sort-Object -Unique).Count -eq 4) 'Distinctive marks must be 2 per person without overlap'
     foreach ($person in $people) {
+        $pf = $person.platform
+        if ($sinceIntro[$pf] -ge 3) {
+            Assert-True ($person.content_mode -eq 'journaling_intro' -and $null -ne $person.intro) "Every fourth day must be an intro: $pf"
+            $entry = $introCatalog | Where-Object { $_.id -eq $person.intro.id }
+            Assert-True ($pf -in $entry.platforms -and $person.work -in $entry.works) 'Intro does not fit the platform or work'
+            Assert-True ($person.intro.hook -and $person.note_pages -eq 2 -and $person.group -ne 'D') 'Invalid intro output'
+            Assert-True ($introKinds[$pf] -ne $person.intro.kind) 'Research and how-to must alternate'
+            $introKinds[$pf] = $person.intro.kind; $introIds[$person.intro.id] = $true; $sinceIntro[$pf] = 0
+        } else {
+            Assert-True ($person.content_mode -eq 'story' -and $null -eq $person.intro) "Unexpected intro: $pf"
+            $sinceIntro[$pf]++
+        }
         Assert-True ($person.topic_family -eq $mapping[$person.concern_key]) 'Wrong semantic family'
         Assert-True ($null -eq $person.cast_id -and $null -eq $person.name) 'Cast fields leaked'
         foreach ($m in @($person.distinctive_marks)) { $markCoverage[[string]$m] = $true }
@@ -122,7 +141,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     }
     $previousPlay = $sample.play_included
     if ($previousPlay) { $playCount++ }
-    @{generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
+    @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
 }
 
 # すべての大人の題材で、家族・仕事・部屋の候補が必ず残ることを総当たりで確かめる
@@ -143,6 +162,38 @@ Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50代
 foreach ($decade in @('2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
 Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
 Assert-True ($markCoverage.Count -ge 12) "Freshness should bring out the distinctive marks: $($markCoverage.Count)"
+
+# 日数の数え方: 旧履歴（generationsなし）と1人分の記録も、正しい媒体で数える
+function Get-Modes($lines) {
+    $f = Join-Path $testDir 'cadence.jsonl'
+    [System.IO.File]::WriteAllLines($f, [string[]]$lines)
+    & $drawScript -HistoryPath $f -OutputPath $testOutput -Date '2026-12-26' | Out-Null
+    return (@((Get-Content $testOutput -Raw -Encoding UTF8 | ConvertFrom-Json).profiles.content_mode) -join ',')
+}
+$legacy = @(1..3 | ForEach-Object { '{"date":"2026-12-0' + $_ + '","works":[4]}' })
+Assert-True ((Get-Modes $legacy) -eq 'journaling_intro,story') 'Legacy records must count as TikTok'
+Assert-True ((Get-Modes $legacy[0..1]) -eq 'story,story') 'Two days are not enough'
+Assert-True ((Get-Modes @($legacy[0], $legacy[0], $legacy[0])) -eq 'story,story') 'The same day must count once'
+Assert-True ((Get-Modes (@($legacy) + '{"date":"2026-12-05","works":[3],"generations":["高校生"],"content_modes":["journaling_intro"],"intros":["m_private"]}')) -eq 'story,story') 'An intro must reset the count'
+$adults = @(1..3 | ForEach-Object { '{"date":"2026-12-1' + $_ + '","works":[4],"generations":["50代"],"content_modes":["story"]}' })
+Assert-True ((Get-Modes $adults) -eq 'story,journaling_intro') 'Single adult records must count as Instagram'
+
+# 2人とも紹介回の日が続いても、抽選が止まらない（履歴を積みながら引く）
+$bothHistory = Join-Path $testDir 'both.jsonl'
+[System.IO.File]::WriteAllText($bothHistory, '')
+foreach ($n in 1..25) {
+    & $drawScript -HistoryPath $bothHistory -OutputPath $testOutput -Mode intro | Out-Null
+    $both = @((Get-Content $testOutput -Raw -Encoding UTF8 | ConvertFrom-Json).profiles)
+    Assert-True ($both[0].intro.id -ne $both[1].intro.id) 'The same intro on both platforms'
+    @{date="2026-01-$n"; works=@($both.work); concerns=@($both.concern_key); generations=@($both.generation); content_modes=@($both.content_mode); intros=@($both.intro.id)} | ConvertTo-Json -Compress | Add-Content $bothHistory -Encoding UTF8
+}
+
+# 指定したときは、日数に関係なく紹介回・通常回にできる
+foreach ($forced in @('intro','story')) {
+    & $drawScript -HistoryPath $testHistory -OutputPath $testOutput -Mode $forced | Out-Null
+    $sample = Get-Content $testOutput -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True (@($sample.profiles | Where-Object { ($null -ne $_.intro) -eq ($forced -eq 'intro') }).Count -eq 2) "Mode $forced failed"
+}
 
 # Missing history is explicit and does not create a history file.
 $missingHistory = Join-Path $testDir 'missing.jsonl'
@@ -166,4 +217,4 @@ foreach ($id in 1..9) { $lastUsed['test:' + $id] = $id }
 for ($iteration = 0; $iteration -lt 50; $iteration++) {
     Assert-True ((Select-Fresh @(1..9) 'test:') -in @(1,2,3)) 'Freshness priority regressed'
 }
-Write-Output "PASS: $Runs sequential draws; D=$playCount; families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
+Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
