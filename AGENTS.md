@@ -35,7 +35,7 @@ Museは `MUSE.md` から読み始める。
 | `concern_work_map.md` / `topic_families.json` | ワークの対応と題材の意味カテゴリ |
 | `visual_style.md` | 全画像の画風 |
 | `mechanical_pencil_designs_30.md` | シャーペン30種の見た目 |
-| `view_patterns.json` | 表紙の向き12種（カメラの高さ・顔の向き・目線）と、手帳の見え方4種 |
+| `view_patterns.json` | 表紙の向き12種（カメラの高さ・顔の向き・目線）、たまに入れるなにげない動作9種、手帳の見え方4種 |
 | `MUSE.md` | Museが媒体別に作るときの入口 |
 | `caption_samples.md` | 本人が確認した文章の見本 |
 | `journaling_intros.json` | 4日に1度の紹介回の材料（研究10・やり方10。研究は論文の要旨で確認ずみ） |

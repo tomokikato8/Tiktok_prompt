@@ -28,6 +28,8 @@ $generationLastUsed = @{} # 年代ごとの最終使用回
 $introLastUsed = @{} # 紹介回の項目ごとの最終使用回
 $viewLastUsed = @{ 'TikTok'=@{}; 'Instagram'=@{} } # 媒体ごとの、表紙の向きの最終使用回
 $lastView = @{ 'TikTok'=4; 'Instagram'=4 }     # 媒体ごとの、直前の表紙の向き。記録がない回は、それまでの型（4）とみなす
+$gestureGap = @{ 'TikTok'=0; 'Instagram'=0 }   # 媒体ごとの、なにげない動作を最後に入れてからの回数。一度も入れていなければ、これまでの回数
+$gestureLastUsed = @{}  # 動作ごとの最終使用回
 $lastNoteView = @{ 'TikTok'=2; 'Instagram'=2 } # 媒体ごとの、直前の手帳の見え方
 $introLastId = @{}   # 媒体ごとの、直前の紹介回の項目
 $storyDates = @{ 'TikTok'=@{}; 'Instagram'=@{} } # 媒体ごとの、直前の紹介回より後に通常回を作った日
@@ -66,6 +68,8 @@ foreach ($record in $history) {
         $v = $(if ($null -ne $record.cover_views) { @($record.cover_views)[$j] } else { $null })
         if ($null -eq $v) { $v = 4 }
         $lastView[$pf] = [int]$v; $viewLastUsed[$pf][[string]$v] = $idx
+        $gs = $(if ($null -ne $record.cover_gestures) { @($record.cover_gestures)[$j] } else { $null })
+        if ($null -ne $gs) { $gestureGap[$pf] = 0; $gestureLastUsed[[string]$gs] = $idx } else { $gestureGap[$pf]++ }
         $nv = $(if ($null -ne $record.note_views) { @($record.note_views)[$j] } else { $null })
         if ($null -ne $nv) { $lastNoteView[$pf] = [int]$nv }
     }
@@ -596,6 +600,20 @@ if ((Get-Random -Minimum 1 -Maximum 3) -eq 1) { $emotions[0] = '高' }   # 1/2�
 if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[1] = '低' }   # 1/3で1人が低
 $emotions = @($emotions | Sort-Object { Get-Random })
 
+# --- なにげない動作（鼻にペンをのせる など）。たまに入れる: 直前の回に入れたら休み、4回続けて無ければ必ず入れる ---
+# 表紙の向きに合う動作だけから引く。気持ちの重い回（感情強度が高）に、ふざけて見える動作は出さない
+$coverGestures = @($null, $null)
+for ($i = 0; $i -lt 2; $i++) {
+    $gap = $gestureGap[$platforms[$i]]
+    $neverUsed = $gestureLastUsed.Count -eq 0 -and $gap -gt 0
+    if (-not ($neverUsed -or $gap -ge 4 -or ($gap -ge 1 -and (Get-Random -Minimum 1 -Maximum 4) -eq 1))) { continue }
+    $used = @($coverGestures | Where-Object { $_ } | ForEach-Object { $_.id })
+    $gesturePool = @($views.cover_gestures | Where-Object { $coverViews[$i].id -in $_.views -and $_.id -notin $used -and -not ($_.playful -and $emotions[$i] -eq '高') })
+    $gestureId = Select-FreshByMap @($gesturePool | ForEach-Object { $_.id }) $gestureLastUsed
+    $chosen = $views.cover_gestures | Where-Object { $_.id -eq $gestureId }
+    $coverGestures[$i] = [ordered]@{ id = $chosen.id; name = $chosen.name; direction = $chosen.direction }
+}
+
 $monthCal = $calendar.months.([string]$month)
 $profiles = @()
 for ($i = 0; $i -lt 2; $i++) {
@@ -641,6 +659,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['mechanical_pencil'] = $mechanicalPencils[$i]
     $p['mechanical_pencil_design'] = $MECHANICAL_PENCIL[$mechanicalPencils[$i] - 1]
     $p['cover_view'] = $coverViews[$i]
+    $p['cover_gesture'] = $coverGestures[$i]
     $p['note_view']  = $noteViews[$i]
     $p['voice_person'] = $vPerson[$i]
     $p['pronoun']      = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
@@ -659,7 +678,7 @@ $out = [ordered]@{
     random_method = 'PowerShell Get-Random'
     month         = $month
     content_modes = $contentModes
-    selection_order = @('content_mode','post_type','generation','grade','intro','topic','work','person','distinctive_marks','notebook_theme','mechanical_pencil','cover_view','note_view')
+    selection_order = @('content_mode','post_type','generation','grade','intro','topic','work','person','distinctive_marks','notebook_theme','mechanical_pencil','cover_view','note_view','cover_gesture')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns

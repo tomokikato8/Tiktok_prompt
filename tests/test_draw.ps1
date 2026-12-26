@@ -55,6 +55,10 @@ $sinceIntro = @{ TikTok=0; Instagram=0 }; $introKinds = @{}; $introIds = @{}
 $viewCatalog = Get-Content (Join-Path $repoRoot 'view_patterns.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True (@($viewCatalog.cover_views | ForEach-Object { $_.facing + $_.gaze } | Sort-Object -Unique).Count -eq 9) 'Every facing and gaze pair must exist'
 $previousView = @{}; $previousNoteView = @{}; $viewCoverage = @{ TikTok=@{}; Instagram=@{} }
+foreach ($v in $viewCatalog.cover_views) {
+    Assert-True (@($viewCatalog.cover_gestures | Where-Object { $v.id -in $_.views -and -not $_.playful }).Count -ge 1) "Too few gestures for view $($v.id)"
+}
+$sinceGesture = @{ TikTok=$null; Instagram=$null }; $gestureCoverage = @{}; $gestureCount = 0
 $markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     # Walk through the 2026 school year so seasonal filtering and every month are exercised.
@@ -91,6 +95,16 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         } else { Assert-True ($person.cover_view.facing -ne '右' -and $person.cover_view.gaze -ne '下') 'The first draw must leave the old composition' }
         $previousView[$pf] = $person.cover_view; $previousNoteView[$pf] = $person.note_view.id
         $viewCoverage[$pf][[string]$person.cover_view.id] = $true
+        if ($null -ne $person.cover_gesture) {
+            $gestureEntry = $viewCatalog.cover_gestures | Where-Object { $_.id -eq $person.cover_gesture.id }
+            Assert-True ($person.cover_view.id -in $gestureEntry.views -and [bool]$person.cover_gesture.direction) 'Gesture does not fit the view'
+            Assert-True (-not ($gestureEntry.playful -and $person.emotion -eq '高')) 'Playful gesture on a heavy day'
+            Assert-True ($sinceGesture[$pf] -ne 0) "Gesture twice in a row: $pf"
+            $sinceGesture[$pf] = 0; $gestureCount++; $gestureCoverage[[string]$person.cover_gesture.id] = $true
+        } else {
+            $sinceGesture[$pf] = 1 + [int]$sinceGesture[$pf]
+            Assert-True ($sinceGesture[$pf] -le 4) "No gesture for too long: $pf"
+        }
         if ($sinceIntro[$pf] -ge 3) {
             Assert-True ($person.content_mode -eq 'journaling_intro' -and $null -ne $person.intro) "Every fourth day must be an intro: $pf"
             $entry = $introCatalog | Where-Object { $_.id -eq $person.intro.id }
@@ -153,7 +167,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     }
     $previousPlay = $sample.play_included
     if ($previousPlay) { $playCount++ }
-    @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); cover_views=@($people.cover_view.id); note_views=@($people.note_view.id); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
+    @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); cover_views=@($people.cover_view.id); note_views=@($people.note_view.id); cover_gestures=@($people | ForEach-Object { if ($_.cover_gesture) { $_.cover_gesture.id } else { $null } }); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
 }
 
 # すべての大人の題材で、家族・仕事・部屋の候補が必ず残ることを総当たりで確かめる
@@ -174,6 +188,8 @@ Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50代
 foreach ($decade in @('2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
 Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
 foreach ($pf in @('TikTok','Instagram')) { Assert-True ($viewCoverage[$pf].Count -eq 12) "Not every cover view appeared: $pf $($viewCoverage[$pf].Count)" }
+Assert-True ($gestureCoverage.Count -eq 9) "Not every gesture appeared: $($gestureCoverage.Count)"
+Assert-True ($gestureCount / (2 * $Runs) -gt 0.2 -and $gestureCount / (2 * $Runs) -lt 0.45) "Gestures must be occasional: $gestureCount"
 Assert-True ($markCoverage.Count -ge 12) "Freshness should bring out the distinctive marks: $($markCoverage.Count)"
 
 # 日数の数え方: 旧履歴（generationsなし）と1人分の記録も、正しい媒体で数える
@@ -230,4 +246,4 @@ foreach ($id in 1..9) { $lastUsed['test:' + $id] = $id }
 for ($iteration = 0; $iteration -lt 50; $iteration++) {
     Assert-True ((Select-Fresh @(1..9) 'test:') -in @(1,2,3)) 'Freshness priority regressed'
 }
-Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"
+Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); gestures=$gestureCount/$(2 * $Runs); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"

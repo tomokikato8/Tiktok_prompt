@@ -32,7 +32,7 @@
 | `club_activity_patterns_50.md` | 部活50 |
 | `highschool_concerns_free_sources.md` | 高校生の悩み90（学年別） |
 | `device_perspective_rules.md` | 端末の描き方 |
-| `view_patterns.json` | 表紙の向き12・手帳の見え方4 |
+| `view_patterns.json` | 表紙の向き12・なにげない動作9・手帳の見え方4 |
 
 Vault側 `06_Output/tiktok/設計_定期配信_科学的セルフワークの可視化.md` は
 リポジトリを指すポインタだけを置いてある。
