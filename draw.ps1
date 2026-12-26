@@ -2,16 +2,15 @@
 # 使い方: powershell -ExecutionPolicy Bypass -File draw.ps1
 
 [CmdletBinding()]
-param([string]$OutputPath, [string]$HistoryPath, [string]$CastPath, [string]$Date)
+param([string]$OutputPath, [string]$HistoryPath, [string]$Date)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $histPath = if ($HistoryPath) { $HistoryPath } else { Join-Path $dir 'history.jsonl' }
-# 配信日。-Date はテストと手動確認用。季節と年度キャストはこの日付から決める。
+# 配信日。-Date はテストと手動確認用。季節の行事と題材はこの日付から決める。
 $today = if ($Date) { [datetime]::ParseExact($Date, 'yyyy-MM-dd', $null) } else { (Get-Date).Date }
 $month = $today.Month
-$schoolYear = if ($month -ge 4) { $today.Year } else { $today.Year - 1 }
 
 # --- 直近3回の履歴: 回ごとの組み合わせと、直近1回のワーク ---
 $recentSets  = @()   # 各回の2系統をソートして連結した文字列
@@ -21,7 +20,10 @@ $recentConcerns = @() # 直近8回に使った出来事・悩み（"moments:30" 
 $lastUsed = @{}       # 札ごとの最終使用回。古いものから先に出す
 $workLastUsed = @{}   # ワークごとの最終使用回
 $themeLastUsed = @{}  # 手帳テーマごとの最終使用回
-$castLastUsed = @{}  # キャストごとの最終登場回（候補として出した回）
+$mechanicalPencilLastUsed = @{} # シャーペンの最終使用回
+$markLastUsed = @{}  # 遠目で分かる特徴ごとの最終使用回
+$generationLastUsed = @{} # 年代ごとの最終使用回
+$angleLastUsed = @{} # 解説の切り口ごとの最終使用回。旧履歴は空として扱う
 # Read history once. Invalid lines are reported rather than silently losing diversity.
 $history = @()
 if (Test-Path $histPath) {
@@ -41,7 +43,10 @@ foreach ($record in $history) {
     foreach ($c in @($record.concerns)) { if ($null -ne $c) { $lastUsed[[string]$c] = $idx } }
     foreach ($w in @($record.works)) { if ($null -ne $w) { $workLastUsed[[string]$w] = $idx } }
     foreach ($t in @($record.themes)) { if ($null -ne $t) { $themeLastUsed[[string]$t] = $idx } }
-    foreach ($c in @($record.cast)) { if ($null -ne $c) { $castLastUsed[[string]$c] = $idx } }
+    foreach ($m in @($record.mechanical_pencils)) { if ($null -ne $m) { $mechanicalPencilLastUsed[[string]$m] = $idx } }
+    foreach ($m in @($record.distinctive_marks)) { if ($null -ne $m) { $markLastUsed[[string]$m] = $idx } }
+    foreach ($g in @($record.generations)) { if ($null -ne $g) { $generationLastUsed[[string]$g] = $idx } }
+    foreach ($a in @($record.explanation_angles)) { if ($null -ne $a) { $angleLastUsed[[string]$a] = $idx } }
     $idx++
 }
 foreach ($record in @($history | Select-Object -Last 3)) {
@@ -65,7 +70,7 @@ foreach ($family in $familyData.PSObject.Properties) {
         }
     }
 }
-$expectedKeys = @((1..90 | ForEach-Object { "concerns:$_" }) + (1..50 | ForEach-Object { "moments:$_" }))
+$expectedKeys = @((@(1..90) + @(101..150) | ForEach-Object { "concerns:$_" }) + (1..50 | ForEach-Object { "moments:$_" }))
 if ($topicFamily.Count -ne $expectedKeys.Count) { throw '題材分類の件数が一致しません。' }
 foreach ($key in $expectedKeys) { if (-not $topicFamily.ContainsKey($key)) { throw "題材分類がありません: $key" } }
 foreach ($record in @($history | Select-Object -Last 7)) {
@@ -76,10 +81,7 @@ foreach ($record in @($history | Select-Object -Last 7)) {
     }
 }
 
-# --- 年度キャストと学校の年間行事。人物は抽選せず、キャスト台帳から2人を出す（cast.md） ---
-$castFile = if ($CastPath) { $CastPath } else { Join-Path $dir ("cast_$schoolYear.json") }
-if (-not (Test-Path $castFile)) { throw "$schoolYear 年度のキャスト台帳がありません: $castFile 。cast.md の手順で作成してください。" }
-$CAST = @((Get-Content $castFile -Raw -Encoding utf8 | ConvertFrom-Json).cast)
+# --- 学校の年間行事。季節が限られる題材はその月だけ候補にする ---
 $calendar = Get-Content (Join-Path $dir 'school_calendar.json') -Raw -Encoding utf8 | ConvertFrom-Json
 $TOPIC_MONTHS = @{}
 foreach ($t in $calendar.topic_months.PSObject.Properties) { $TOPIC_MONTHS[$t.Name] = @($t.Value | ForEach-Object { [int]$_ }) }
@@ -91,6 +93,8 @@ $PRONOUN = @{
     '男子'   = @('自分','僕','ぼく','俺','オレ','（主語を省く）')
     '女子'   = @('自分','私','わたし','うち','あたし','（主語を省く）')
     '中性的' = @('自分','私','わたし','僕','うち','（主語を省く）')
+    '男性'   = @('自分','僕','俺','私','（主語を省く）','（主語を省く）')
+    '女性'   = @('自分','私','わたし','私','（主語を省く）','（主語を省く）')
 }
 $NOTE_TYPE = @{
     ISTJ='整理型'; ISFJ='整理型'; INFJ='混合型'; INTJ='図解型'
@@ -152,22 +156,46 @@ $FACE_AXES = [ordered]@{
     eye_tail=$EYE_TAIL; iris_visibility=$IRIS_VISIBILITY; brow_shape=$BROW_SHAPE; nose_shape=$NOSE_SHAPE
     mouth_shape=$MOUTH_SHAPE; skin_tone=$SKIN_TONE; hair_silhouette=$HAIR_SILHOUETTE; smile_style=$SMILE_STYLE
 }
-# 台帳の検査。手で編集した台帳の誤りで、似た2人や不正なIDが配信されないようにする。
-if ($CAST.Count -lt 6) { throw 'キャストが少なすぎます（6人以上）。' }
-foreach ($field in @('id','name','mbti','mechanical_pencil','club','room','family','face')) {
-    if (@($CAST | ForEach-Object { [string]$_.$field } | Sort-Object -Unique).Count -ne $CAST.Count) { throw "キャストの $field が重複しています。" }
+# 遠目で分かる特徴。顔13軸は表紙の顔の大きさでは見分けにくいため、人物の識別はこちらを先に描く。
+# 同じ group は1人に1つまで。髪型・眉・体格と食い違う組み合わせは候補から外す。
+# 八重歯は、全員が口を閉じた微笑みの表紙では見えないため候補に入れない。
+$DISTINCTIVE_MARKS = @(
+    @{ mark='丸い眼鏡'; group='glasses' }
+    @{ mark='四角い眼鏡'; group='glasses' }
+    @{ mark='鼻と頬のそばかす'; group='skin' }
+    @{ mark='いつも赤みのある頬'; group='skin'; avoid_gen=@('50歳前後') }
+    @{ mark='目元のほくろ'; group='mole' }
+    @{ mark='口元のほくろ'; group='mole' }
+    @{ mark='毛先の外はね'; group='hair'; avoid_hair=@('低い位置で一つ結び') }
+    @{ mark='強いくせ毛'; group='hair'; avoid_hair=@('毛先がそろったボブ','耳にかかる直線的な髪') }
+    @{ mark='ぱっつん前髪'; group='hair'; avoid_hair=@('中央分けのミディアム'); avoid_gen=@('50歳前後') }
+    @{ mark='明るめの茶髪'; group='hair_color' }
+    @{ mark='白髪の混じった髪'; group='hair_color'; only_gen=@('50歳前後') }
+    @{ mark='太く濃い眉'; group='brow'; avoid_brow=@('細めの直線眉') }
+    @{ mark='がっしりした肩'; group='body'; min_bmi=22 }
+    @{ mark='かなり細身'; group='body'; max_bmi=18.5 }
+)
+function Test-MarkFits($m, $hair, $brow, $bmi, $gen) {
+    if ($m.avoid_gen -and $gen -in $m.avoid_gen) { return $false }
+    if ($m.only_gen -and $gen -notin $m.only_gen) { return $false }
+    if ($m.avoid_hair -and $hair -in $m.avoid_hair) { return $false }
+    if ($m.avoid_brow -and $brow -in $m.avoid_brow) { return $false }
+    if ($m.ContainsKey('min_bmi') -and $bmi -lt $m.min_bmi) { return $false }
+    if ($m.ContainsKey('max_bmi') -and $bmi -gt $m.max_bmi) { return $false }
+    return $true
 }
-foreach ($c in $CAST) {
-    if ($c.grade -notin @(1,2,3) -or $c.gender -notin $PRONOUN.Keys -or $c.mbti -notin $MBTI) { throw "キャスト $($c.id) の学年・性別・MBTIが不正です。" }
-    if ($c.pronoun -notin $PRONOUN[$c.gender]) { throw "キャスト $($c.id) の一人称が候補にありません。" }
-    if ($c.mechanical_pencil -lt 1 -or $c.mechanical_pencil -gt $MECHANICAL_PENCIL.Count) { throw "キャスト $($c.id) のシャーペンIDが不正です。" }
-    foreach ($axis in $FACE_AXES.Keys) { if ($c.$axis -notin $FACE_AXES[$axis]) { throw "キャスト $($c.id) の顔軸 $axis が候補にありません。" } }
-}
-$MIN_FACE_DIFF = 9
-function Get-FaceDiff($a, $b) { return @($FACE_AXES.Keys | Where-Object { $a.$_ -ne $b.$_ }).Count }
-# 同じ配信の2人：学年・性別・体格帯が異なり、顔軸が9軸以上異なる
-function Test-CastPair($a, $b) {
-    return ($a.grade -ne $b.grade) -and ($a.gender -ne $b.gender) -and ($a.bmi_internal -ne $b.bmi_internal) -and ((Get-FaceDiff $a $b) -ge $MIN_FACE_DIFF)
+# 1人2つ、2人で重複させない。使用が古い特徴を優先する。
+function Select-Marks($hair, $brow, $bmi, $taken, $gen) {
+    $picked = @()
+    for ($n = 0; $n -lt 2; $n++) {
+        $usedGroups = @($DISTINCTIVE_MARKS | Where-Object { $_.mark -in $picked } | ForEach-Object { $_.group })
+        $pool = @($DISTINCTIVE_MARKS | Where-Object {
+            $_.mark -notin $taken -and $_.mark -notin $picked -and $_.group -notin $usedGroups -and (Test-MarkFits $_ $hair $brow $bmi $gen)
+        } | ForEach-Object { $_.mark })
+        if ($pool.Count -eq 0) { throw '遠目で分かる特徴を2つ選べませんでした。候補を見直してください。' }
+        $picked += (Select-FreshByMap $pool $markLastUsed)
+    }
+    return $picked
 }
 
 function Draw-TwoDistinctValues($pool) {
@@ -194,6 +222,16 @@ $CONCERN_CAT = @(
     @{ name='高校2年テーマ';       lo=61; hi=70; grade=2 }
     @{ name='高校3年テーマ';       lo=71; hi=80; grade=3 }
     @{ name='デジタル孤独・SNS';    lo=81; hi=90; works=@(1,10,3,4) }
+    # 101以上は大人用（adult_catalog.md）
+    @{ name='社会人・仕事';         lo=101; hi=110; works=@(2,10,9,1,5) }
+    @{ name='社会人・人との距離';   lo=111; hi=116; works=@(10,1,3,2,5) }
+    @{ name='社会人・暮らしとお金'; lo=117; hi=120; works=@(4,9,2,6) }
+    @{ name='社会人・自分のこと';   lo=121; hi=125; works=@(4,8,9,6,7) }
+    @{ name='50歳前後・仕事';       lo=126; hi=132; works=@(2,10,1,8,6) }
+    @{ name='50歳前後・夫婦と子ども'; lo=133; hi=139; works=@(3,10,1,6,4,5) }
+    @{ name='50歳前後・親と実家';   lo=140; hi=143; works=@(3,2,6,5) }
+    @{ name='50歳前後・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1) }
+    @{ name='50歳前後・これから';   lo=148; hi=150; works=@(6,7,8) }
     # 悩みではない回。everyday_moments_50.md から引く
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
@@ -221,6 +259,10 @@ foreach ($i in 3,6,7,15,21,26,27,42,44,46)                                 { $MO
 foreach ($i in 1,2,8,9,10,13,14,17,23,24,29,31,33,36,37,38,39,45,47,48,49) { $MOMENT_KIND[$i] = '笑い' }
 foreach ($i in 4,5,11,20,25,34,50)                                         { $MOMENT_KIND[$i] = '温かい' }
 foreach ($i in 12,16,18,19,22,28,30,32,35,40,41,43)                        { $MOMENT_KIND[$i] = '無' }
+# 学校の場面を前提にしない出来事だけを大人に使う
+$ADULT_MOMENTS = @(16,17,18,19,20,21,22,24,27,29,30,31,33,35,36,37,38,39,40,42,43,44,45,47,48)
+# 大人の手元にもなじむ、柄の控えめなシャーペン
+$ADULT_PENCILS = @(3,8,10,11,14,18,20,25,27,28)
 # --- 最終使用が古い順に並べ、古い側の1/3から引く。未使用が最優先、同順位は乱数で崩す ---
 # 「直近N回を避ける」方式は、札1件あたりの確率が小さいと窓に入らず効かない。
 # 候補が空にならないので、詰まらせるためのフォールバックも要らない。
@@ -266,6 +308,36 @@ function Get-CompatibleWorks($source, $id) {
     return @(@($meta.works) + @($TOPIC_EXTRA_WORK[[int]$id] | Where-Object { $null -ne $_ }))
 }
 
+# --- 大人の題材・家族・部屋・仕事の食い違いを防ぐ（IDは adult_catalog.md） ---
+$TOPIC_FAMILY = @{
+    114=@(101,102,103,108,109,110); 115=@(101,103,104,105,106,107,108,109,110); 119=@(101,103,104,108,109,110)
+    133=@(114); 134=@(112,113,114,118,119); 135=@(111,112,113,114,117,120); 136=@(112,118)
+    137=@(111,112,113,114,117,120); 138=@(115,119)
+    140=@(111,112,113,114,115,118,119,120); 141=@(111,112,113,114,115,118,119,120); 142=@(111,112,113,114,115,118,119,120)
+}
+function Test-AdultFamily($topic, $family) { return (-not $TOPIC_FAMILY.ContainsKey($topic)) -or ($family -in $TOPIC_FAMILY[$topic]) }
+function Test-AdultClub($topic, $family, $club) {
+    if ($club -eq 114 -and $family -notin @(105,106,107)) { return $false }        # 育児の時短勤務
+    if (($club -eq 130) -ne ($family -eq 119)) { return $false }                    # 単身赴任
+    if ((($topic -ge 101 -and $topic -le 110) -or $topic -eq 116) -and $club -eq 115) { return $false } # 仕事の題材
+    if ($topic -eq 116 -and $club -eq 112) { return $false }
+    if ($topic -ge 126 -and $topic -le 132 -and $club -in @(119,127,128)) { return $false }
+    if ($topic -eq 129 -and $club -notin @(116,120,121,125,130)) { return $false }  # 部下がいる
+    if ($topic -eq 132 -and $club -in @(118,129)) { return $false }                 # 定年がある
+    return $true
+}
+function Test-AdultRoom($family, $room) {
+    switch ($room) {
+        101 { return $family -in @(101,110) }      # ワンルーム
+        105 { return $family -eq 102 }             # 実家の部屋
+        106 { return $family -in @(105,106,107) }  # 子どもが寝たあとの居間
+        113 { return $family -eq 114 }             # 家を出た子どもの机
+        118 { return $family -eq 119 }             # 単身赴任先
+        120 { return $family -in @(116,117) }      # 実家の茶の間
+    }
+    return $family -ne 119
+}
+
 function Draw-Distinct($max, $count) {
     $pool = 1..$max | Sort-Object { Get-Random }
     return @($pool | Select-Object -First $count)
@@ -277,31 +349,37 @@ $bright = @(4,5,7,8,9)
 $other  = @(6)
 $play   = @(11,12,13)
 
-# 投稿タイプ。手帳回は前回なしの場合1/3、最大1人、連続配信にはしない（長期平均は約1/4）。
+function Select-ContentMode {
+    if ((Get-Random -Minimum 0 -Maximum 100) -lt 20) { return 'journaling_explainer' }
+    return 'story'
+}
+# 回単位で一度だけ抽選。題材・ワークの再試行によって20%を変えない。
+$contentMode = Select-ContentMode
+# Windows PowerShell 5.1 は JSON 配列を1要素として流すため、括弧で展開してから配列にする。
+$angleCatalog = @((Get-Content (Join-Path $dir 'journaling_angles.json') -Raw -Encoding utf8 | ConvertFrom-Json) | ForEach-Object { $_ })
+if ($angleCatalog.Count -lt 2 -or @($angleCatalog.id | Sort-Object -Unique).Count -ne $angleCatalog.Count) {
+    throw '解説の切り口には重複のないIDが2件以上必要です。'
+}
+foreach ($angle in $angleCatalog) {
+    if (-not $angle.id -or -not $angle.title -or -not $angle.focus) { throw '解説候補の必須項目がありません。' }
+}
+# 手帳回は通常回かつ前回なしの場合1/3、最大1人、連続配信にはしない。
 $playLastRun = @($lastWorks | Where-Object { $_ -in $play }).Count -gt 0
-$usePlay = (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
+$usePlay = ($contentMode -eq 'story') -and (-not $playLastRun) -and ((Get-Random -Minimum 1 -Maximum 4) -eq 1)
 $postTypes = @('セルフワーク','セルフワーク')
 if ($usePlay) { $postTypes[(Get-Random -Minimum 0 -Maximum 2)] = '手帳を楽しむ' }
 
-# 投稿タイプの次にキャスト2人を決める。登場が古い人を優先し、学年は2人で重複させない。
-function Select-CastPair {
-    $ranked = @($CAST | Sort-Object `
-        @{ Expression = { if ($castLastUsed.ContainsKey([string]$_.id)) { $castLastUsed[[string]$_.id] } else { -1 } } }, `
-        @{ Expression = { Get-Random } })
-    $take = [Math]::Max(1, [int][Math]::Ceiling($ranked.Count / 3.0))
-    foreach ($first in @($ranked | Select-Object -First $take | Sort-Object { Get-Random })) {
-        $partners = @($ranked | Where-Object { $_.id -ne $first.id -and (Test-CastPair $first $_) })
-        if ($partners.Count -eq 0) { continue }
-        $ptake = [Math]::Max(1, [int][Math]::Ceiling($partners.Count / 3.0))
-        $second = Get-Random -InputObject @($partners | Select-Object -First $ptake)
-        return @($first, $second) | Sort-Object { Get-Random }
-    }
-    throw '条件を満たすキャストの組み合わせがありません。cast.md の条件で台帳を見直してください。'
-}
-$castPair = @(Select-CastPair)
-$grades = @($castPair | ForEach-Object { [int]$_.grade })
+# 投稿タイプの次に年代を確定する。1人目は学生（TikTok用）、2人目は大人（Instagram用）。
+# 大人は、社会人と50歳前後のうち使用が古いほうを選ぶ。
+$adultLast = @('社会人','50歳前後' | ForEach-Object { if ($generationLastUsed.ContainsKey($_)) { $generationLastUsed[$_] } else { -1 } })
+if ($adultLast[0] -eq $adultLast[1]) { $adult = Get-Random -InputObject @('社会人','50歳前後') }
+elseif ($adultLast[0] -lt $adultLast[1]) { $adult = '社会人' } else { $adult = '50歳前後' }
+$generations = @('高校生', $adult)
+$platforms   = @('TikTok','Instagram')
+$grades = @((Get-Random -Minimum 1 -Maximum 4), $null)
+$ages   = @((15 + $grades[0]), $(if ($adult -eq '社会人') { Get-Random -Minimum 24 -Maximum 39 } else { Get-Random -Minimum 50 -Maximum 55 }))
 
-function Draw-Topic($postType, $grade, $excludeKeys, $requireBright) {
+function Draw-Topic($postType, $grade, $excludeKeys, $requireBright, $gen) {
     for ($attempt = 0; $attempt -lt 100; $attempt++) {
         if ($postType -eq '手帳を楽しむ') {
             $source = 'everyday_moments_50.md'
@@ -311,6 +389,9 @@ function Draw-Topic($postType, $grade, $excludeKeys, $requireBright) {
             if ($roll -le 25) {
                 $source = 'everyday_moments_50.md'
                 $pool = @($MOMENT_KIND.Keys | Where-Object { $MOMENT_KIND[$_] -in @('発見','笑い','温かい') })
+            } elseif ($gen -ne '高校生') {
+                $source = 'adult_catalog.md'
+                $pool = $(if ($gen -eq '社会人') { @(101..125) } else { @(126..150) })
             } elseif ($roll -le 70) {
                 $source = 'highschool_concerns_free_sources.md'
                 $lo = 51 + (($grade - 1) * 10)
@@ -327,6 +408,7 @@ function Draw-Topic($postType, $grade, $excludeKeys, $requireBright) {
         $pool = @($pool | Where-Object {
             $key = $prefix + $_
             if ($key -in $excludeKeys) { return $false }
+            if ($gen -ne '高校生' -and $source -eq 'everyday_moments_50.md' -and $_ -notin $ADULT_MOMENTS) { return $false }
             if (-not (Test-InSeason $key)) { return $false }
             $compatible = @(Get-CompatibleWorks $source $_)
             if ($requireBright) { return @($compatible | Where-Object { $_ -in $bright }).Count -gt 0 }
@@ -353,7 +435,7 @@ for ($try = 0; $try -lt 400; $try++) {
     $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @()
     for ($k = 0; $k -lt 2; $k++) {
         $requireBright = $usePlay -and $postTypes[$k] -eq 'セルフワーク'
-        $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright
+        $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright $generations[$k]
         $availableWorks = @($topic.compatible_works | Where-Object { $_ -notin $cand })
         if ($availableWorks.Count -eq 0) { break }
         $w = Select-FreshByMap $availableWorks $workLastUsed
@@ -381,8 +463,39 @@ if (-not $drawOk) {
     throw '投稿タイプ→学年→題材→ワークの制約を満たす抽選に失敗しました。'
 }
 
-# --- 手帳の見た目を重複なしで抽選 ---
-# 人物の属性はキャスト台帳から読む。手帳の紙・枠・色・テーマだけを配信ごとに抽選する。
+$explanations = @($null, $null)
+if ($contentMode -eq 'journaling_explainer') {
+    $selectedAngles = @()
+    for ($i = 0; $i -lt 2; $i++) {
+        $angleId = Select-FreshByMap @($angleCatalog.id | Where-Object { $_ -notin $selectedAngles }) $angleLastUsed
+        $selectedAngles += $angleId
+        $explanations[$i] = $angleCatalog | Where-Object id -eq $angleId
+    }
+}
+
+# --- 各軸を重複なしで抽選。人物は配信ごとに新しく作る ---
+$bmiPool  = @(18.5, 20, 22, 24, 26) | Sort-Object { Get-Random }
+$genders  = @('男子','女子','中性的') | Sort-Object { Get-Random }
+$genders[1] = @{ '男子'='男性'; '女子'='女性'; '中性的'='中性的' }[$genders[1]]
+$mbtis    = @($MBTI | Sort-Object { Get-Random } | Select-Object -First 2)
+$faces    = Draw-Distinct 100 2
+# 顔13軸は2人で全軸異なる値にする
+$faceDraws = [ordered]@{}
+foreach ($axis in $FACE_AXES.Keys) { $faceDraws[$axis] = @(Draw-TwoDistinctValues $FACE_AXES[$axis]) }
+# 1人目は高校生用カタログ、2人目は adult_catalog.md（IDは101以上）から引く
+$adultRange = $(if ($adult -eq '社会人') { @{ room=101..110; family=101..110; club=101..115 } } else { @{ room=111..120; family=111..120; club=116..130 } })
+# 大人は、題材 → 家族 → 部屋・日中の過ごし方の順に、食い違わないものだけを残す
+$adultTopic = $(if ($sources[1] -eq 'adult_catalog.md') { [int]$concerns[1] } else { 0 })
+$adultFamily = Get-Random -InputObject @($adultRange.family | Where-Object { Test-AdultFamily $adultTopic $_ })
+$adultClub   = Get-Random -InputObject @($adultRange.club | Where-Object { Test-AdultClub $adultTopic $adultFamily $_ })
+$adultRoom   = Get-Random -InputObject @($adultRange.room | Where-Object { Test-AdultRoom $adultFamily $_ })
+$rooms    = @((Get-Random -Minimum 1 -Maximum 51), $adultRoom)
+$families = @((Get-Random -Minimum 1 -Maximum 21), $adultFamily)
+$clubs    = @((Get-Random -Minimum 1 -Maximum 51), $adultClub)
+$marks = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $marks += ,@(Select-Marks $faceDraws['hair_silhouette'][$i] $faceDraws['brow_shape'][$i] $bmiPool[$i] @($marks | ForEach-Object { $_ }) $generations[$i])
+}
 $papers   = Draw-Distinct 8 2
 $borders  = Draw-Distinct 10 2
 $accents  = Draw-Distinct 10 2
@@ -391,6 +504,14 @@ for ($i = 0; $i -lt 2; $i++) {
     $themePool = @(1..50 | Where-Object { $_ -notin $themes })
     $themes += (Select-FreshByMap $themePool $themeLastUsed)
 }
+$mechanicalPencils = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $pencilIds = $(if ($generations[$i] -eq '高校生') { @(1..$MECHANICAL_PENCIL.Count) } else { $ADULT_PENCILS })
+    $mechanicalPencilPool = @($pencilIds | Where-Object { $_ -notin $mechanicalPencils })
+    $mechanicalPencils += (Select-FreshByMap $mechanicalPencilPool $mechanicalPencilLastUsed)
+}
+# 一人称だけを保ち、語尾・感情・脱線は場面から書く。
+$vPerson = Draw-Distinct 6 2
 
 # --- 本人のノート枚数。通常群2-3、説明のないD群3-4。各人物の画像生成プロンプトを3本以上にする ---
 $SHORT = @('ISTP','ESTP','ISFP','ISTJ','ESTJ')
@@ -422,29 +543,27 @@ $emotions = @($emotions | Sort-Object { Get-Random })
 $monthCal = $calendar.months.([string]$month)
 $profiles = @()
 for ($i = 0; $i -lt 2; $i++) {
-    $c = $castPair[$i]
-    $g = [int]$c.grade
+    $g = $grades[$i]
     $p = [ordered]@{
         person       = $i + 1
-        cast_id      = $c.id
-        name         = $c.name
+        platform     = $platforms[$i]
+        generation   = $generations[$i]
         post_type    = $postTypes[$i]
+        content_mode = $contentMode
+        explanation  = $explanations[$i]
         grade        = $g
-        age          = 15 + $g
-        gender       = $c.gender
-        mbti         = $c.mbti
-        bmi_internal = $c.bmi_internal
-        face         = $c.face
+        age          = $ages[$i]
+        gender       = $genders[$i]
+        mbti         = $mbtis[$i]
+        bmi_internal = $bmiPool[$i]
+        distinctive_marks = @($marks[$i])
+        face         = $faces[$i]
     }
-    foreach ($axis in $FACE_AXES.Keys) { $p[$axis] = $c.$axis }
-    $p['handedness']   = $c.handedness
-    $p['personality']  = $c.personality
-    $p['likes']        = @($c.likes)
-    $p['writing_habit'] = $c.writing_habit
-    $p['room']         = $c.room
-    $p['family']       = $c.family
-    $p['club']         = $c.club
-    $p['season_events'] = @(@($monthCal.common) + @($monthCal.grade.([string]$g)))
+    foreach ($axis in $FACE_AXES.Keys) { $p[$axis] = $faceDraws[$axis][$i] }
+    $p['room']         = $rooms[$i]
+    $p['family']       = $families[$i]
+    $p['club']         = $clubs[$i]
+    $p['season_events'] = $(if ($generations[$i] -eq '高校生') { @(@($monthCal.common) + @($monthCal.grade.([string]$g))) } else { @($monthCal.adult) })
     $p['concern_category'] = $catNames[$i]
     $p['concern']          = $concerns[$i]
     $p['concern_source']   = $sources[$i]
@@ -454,7 +573,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['work']         = $works[$i]
     $p['work_name']    = $WORK_NAME[$works[$i]]
     $p['group']        = $GROUP[$works[$i]]
-    $p['note_type']    = $NOTE_TYPE[$c.mbti]
+    $p['note_type']    = $NOTE_TYPE[$mbtis[$i]]
     $p['emotion']      = $emotions[$i]
     $p['paper']        = $papers[$i]
     $p['rule']         = $rules[$i]
@@ -463,23 +582,25 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['motif']        = $motifs[$i]
     $p['accent']       = $accents[$i]
     $p['theme']        = $themes[$i]
-    $p['mechanical_pencil'] = [int]$c.mechanical_pencil
-    $p['mechanical_pencil_design'] = $MECHANICAL_PENCIL[[int]$c.mechanical_pencil - 1]
-    $p['pronoun']      = $c.pronoun
-    $p['note_pages']   = (Get-NotePages $c.mbti $emotions[$i] $GROUP[$works[$i]])
-    $p['stickers']     = $(if ($GROUP[$works[$i]] -eq 'D') { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 })
+    $p['mechanical_pencil'] = $mechanicalPencils[$i]
+    $p['mechanical_pencil_design'] = $MECHANICAL_PENCIL[$mechanicalPencils[$i] - 1]
+    $p['voice_person'] = $vPerson[$i]
+    $p['pronoun']      = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
+    $p['note_pages']   = (Get-NotePages $mbtis[$i] $emotions[$i] $GROUP[$works[$i]])
+    $isPlay = $GROUP[$works[$i]] -eq 'D'
+    $p['stickers']     = $(if ($generations[$i] -eq '高校生') { if ($isPlay) { Get-Random -Minimum 6 -Maximum 11 } else { Get-Random -Minimum 3 -Maximum 7 } }
+                           elseif ($isPlay) { Get-Random -Minimum 3 -Maximum 6 } else { Get-Random -Minimum 0 -Maximum 3 })
     $profiles += $p
 }
 
 $out = [ordered]@{
-    schema_version = 3
+    schema_version = 5
     date          = $today.ToString('yyyy-MM-dd')
     run           = 'regular'
     random_method = 'PowerShell Get-Random'
-    school_year   = $schoolYear
     month         = $month
-    cast_file     = (Split-Path -Leaf $castFile)
-    selection_order = @('post_type','cast','topic','work','notebook_theme')
+    content_mode  = $contentMode
+    selection_order = @('content_mode','post_type','generation','grade','topic','work','explanation_angle','person','distinctive_marks','notebook_theme','mechanical_pencil')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns
