@@ -26,6 +26,9 @@ $mechanicalPencilLastUsed = @{} # シャーペンの最終使用回
 $markLastUsed = @{}  # 遠目で分かる特徴ごとの最終使用回
 $generationLastUsed = @{} # 年代ごとの最終使用回
 $introLastUsed = @{} # 紹介回の項目ごとの最終使用回
+$viewLastUsed = @{ 'TikTok'=@{}; 'Instagram'=@{} } # 媒体ごとの、表紙の向きの最終使用回
+$lastView = @{ 'TikTok'=4; 'Instagram'=4 }     # 媒体ごとの、直前の表紙の向き。記録がない回は、それまでの型（4）とみなす
+$lastNoteView = @{ 'TikTok'=2; 'Instagram'=2 } # 媒体ごとの、直前の手帳の見え方
 $introLastId = @{}   # 媒体ごとの、直前の紹介回の項目
 $storyDates = @{ 'TikTok'=@{}; 'Instagram'=@{} } # 媒体ごとの、直前の紹介回より後に通常回を作った日
 # Read history once. Invalid lines are reported rather than silently losing diversity.
@@ -60,6 +63,11 @@ foreach ($record in $history) {
             $introLastId[$pf] = [string]@($record.intros)[$j]
             $storyDates[$pf]['intro_date'] = [string]$record.date
         } elseif ($record.date) { $storyDates[$pf]['d' + $record.date] = $true }
+        $v = $(if ($null -ne $record.cover_views) { @($record.cover_views)[$j] } else { $null })
+        if ($null -eq $v) { $v = 4 }
+        $lastView[$pf] = [int]$v; $viewLastUsed[$pf][[string]$v] = $idx
+        $nv = $(if ($null -ne $record.note_views) { @($record.note_views)[$j] } else { $null })
+        if ($null -ne $nv) { $lastNoteView[$pf] = [int]$nv }
     }
     $idx++
 }
@@ -543,6 +551,21 @@ for ($i = 0; $i -lt 2; $i++) {
     $mechanicalPencilPool = @($pencilIds | Where-Object { $_ -notin $mechanicalPencils })
     $mechanicalPencils += (Select-FreshByMap $mechanicalPencilPool $mechanicalPencilLastUsed)
 }
+# --- 表紙の向き（view_patterns.json）。顔の向きと目線は、2人の間でも、同じ媒体の直前の回とも必ず変える ---
+# 顔の向き3×目線3の9通りがすべてカタログにあるので、候補は必ず1つ以上残る。カメラの高さは、選べるときだけ変える
+$views = Get-Content (Join-Path $dir 'view_patterns.json') -Raw -Encoding utf8 | ConvertFrom-Json
+$coverViews = @(); $noteViews = @()
+for ($i = 0; $i -lt 2; $i++) {
+    $pf = $platforms[$i]
+    $avoid = @($views.cover_views | Where-Object { $_.id -eq $lastView[$pf] }) + $coverViews
+    $viewPool = @($views.cover_views | Where-Object { $_.facing -notin $avoid.facing -and $_.gaze -notin $avoid.gaze })
+    if ($viewPool.Count -eq 0) { throw '表紙の向きを選べませんでした。view_patterns.json を見直してください。' }
+    $otherHeight = @($viewPool | Where-Object { $_.camera -notin $avoid.camera })
+    if ($otherHeight.Count -gt 0) { $viewPool = $otherHeight }
+    $viewId = Select-FreshByMap @($viewPool.id) $viewLastUsed[$pf]
+    $coverViews += @($views.cover_views | Where-Object { $_.id -eq $viewId })
+    $noteViews += (Get-Random -InputObject @($views.note_views | Where-Object { $_.id -ne $lastNoteView[$pf] -and $_.id -notin $noteViews.id }))
+}
 # 一人称だけを保ち、語尾・感情・脱線は場面から書く。
 $vPerson = Draw-Distinct 6 2
 
@@ -617,6 +640,8 @@ for ($i = 0; $i -lt 2; $i++) {
     $p['theme']        = $themes[$i]
     $p['mechanical_pencil'] = $mechanicalPencils[$i]
     $p['mechanical_pencil_design'] = $MECHANICAL_PENCIL[$mechanicalPencils[$i] - 1]
+    $p['cover_view'] = $coverViews[$i]
+    $p['note_view']  = $noteViews[$i]
     $p['voice_person'] = $vPerson[$i]
     $p['pronoun']      = $PRONOUN[$genders[$i]][$vPerson[$i] - 1]
     # 紹介回は、表紙・知る・やり方・書いてみた、の4枚に固定する
@@ -634,7 +659,7 @@ $out = [ordered]@{
     random_method = 'PowerShell Get-Random'
     month         = $month
     content_modes = $contentModes
-    selection_order = @('content_mode','post_type','generation','grade','intro','topic','work','person','distinctive_marks','notebook_theme','mechanical_pencil')
+    selection_order = @('content_mode','post_type','generation','grade','intro','topic','work','person','distinctive_marks','notebook_theme','mechanical_pencil','cover_view','note_view')
     recent_works  = $recentWorks
     last_works    = $lastWorks
     recent_concerns = $recentConcerns

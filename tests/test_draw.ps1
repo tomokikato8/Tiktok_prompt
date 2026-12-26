@@ -52,6 +52,9 @@ foreach ($n in $introCatalog) {
     foreach ($pf in @($n.platforms)) { Assert-True ([bool]$(if ($pf -eq 'TikTok') { $n.hook_student } else { $n.hook_adult })) "Missing hook: $($n.id)" }
 }
 $sinceIntro = @{ TikTok=0; Instagram=0 }; $introKinds = @{}; $introIds = @{}
+$viewCatalog = Get-Content (Join-Path $repoRoot 'view_patterns.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-True (@($viewCatalog.cover_views | ForEach-Object { $_.facing + $_.gaze } | Sort-Object -Unique).Count -eq 9) 'Every facing and gaze pair must exist'
+$previousView = @{}; $previousNoteView = @{}; $viewCoverage = @{ TikTok=@{}; Instagram=@{} }
 $markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}
 for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     # Walk through the 2026 school year so seasonal filtering and every month are exercised.
@@ -77,8 +80,17 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     $generationCount[$people[1].generation]++
     $allMarks = @($people | ForEach-Object { @($_.distinctive_marks) })
     Assert-True ($allMarks.Count -eq 4 -and @($allMarks | Sort-Object -Unique).Count -eq 4) 'Distinctive marks must be 2 per person without overlap'
+    Assert-True ($people[0].cover_view.facing -ne $people[1].cover_view.facing -and $people[0].cover_view.gaze -ne $people[1].cover_view.gaze) 'Two covers share a direction'
+    Assert-True ($people[0].note_view.id -ne $people[1].note_view.id) 'Two notebooks share a view'
     foreach ($person in $people) {
         $pf = $person.platform
+        Assert-True ([bool]$person.cover_view.direction -and [bool]$person.note_view.direction) 'Missing view direction'
+        if ($previousView[$pf]) {
+            Assert-True ($person.cover_view.facing -ne $previousView[$pf].facing -and $person.cover_view.gaze -ne $previousView[$pf].gaze) "Same direction twice in a row: $pf"
+            Assert-True ($person.note_view.id -ne $previousNoteView[$pf]) "Same notebook view twice in a row: $pf"
+        } else { Assert-True ($person.cover_view.facing -ne '右' -and $person.cover_view.gaze -ne '下') 'The first draw must leave the old composition' }
+        $previousView[$pf] = $person.cover_view; $previousNoteView[$pf] = $person.note_view.id
+        $viewCoverage[$pf][[string]$person.cover_view.id] = $true
         if ($sinceIntro[$pf] -ge 3) {
             Assert-True ($person.content_mode -eq 'journaling_intro' -and $null -ne $person.intro) "Every fourth day must be an intro: $pf"
             $entry = $introCatalog | Where-Object { $_.id -eq $person.intro.id }
@@ -141,7 +153,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     }
     $previousPlay = $sample.play_included
     if ($previousPlay) { $playCount++ }
-    @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
+    @{date=$runDate.ToString('yyyy-MM-dd'); content_modes=@($people.content_mode); intros=@($people | ForEach-Object { if ($_.intro) { $_.intro.id } else { $null } }); generations=@($people.generation); works=@($people.work); concerns=@($people.concern_key); themes=@($people.theme); mechanical_pencils=@($people.mechanical_pencil); cover_views=@($people.cover_view.id); note_views=@($people.note_view.id); distinctive_marks=@($people | ForEach-Object { @($_.distinctive_marks) })} | ConvertTo-Json -Compress | Add-Content $testHistory -Encoding UTF8
 }
 
 # すべての大人の題材で、家族・仕事・部屋の候補が必ず残ることを総当たりで確かめる
@@ -161,6 +173,7 @@ foreach ($topic in @(0) + @(101..150)) {
 Assert-True ([math]::Abs($generationCount['社会人'] - $generationCount['50代']) -le 1) 'Adult generations must alternate'
 foreach ($decade in @('2','3','4','5')) { Assert-True ($ageCoverage.ContainsKey($decade)) "No adult in their ${decade}0s" }
 Assert-True ($pencilCoverage.Count -eq 30) 'Freshness should use all 30 pencils over sequential runs'
+foreach ($pf in @('TikTok','Instagram')) { Assert-True ($viewCoverage[$pf].Count -eq 12) "Not every cover view appeared: $pf $($viewCoverage[$pf].Count)" }
 Assert-True ($markCoverage.Count -ge 12) "Freshness should bring out the distinctive marks: $($markCoverage.Count)"
 
 # 日数の数え方: 旧履歴（generationsなし）と1人分の記録も、正しい媒体で数える
