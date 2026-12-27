@@ -56,7 +56,7 @@ $viewCatalog = Get-Content (Join-Path $repoRoot 'view_patterns.json') -Raw -Enco
 Assert-True (@($viewCatalog.cover_views | ForEach-Object { $_.facing + $_.gaze } | Sort-Object -Unique).Count -eq 9) 'Every facing and gaze pair must exist'
 $previousView = @{}; $previousNoteView = @{}; $viewCoverage = @{ TikTok=@{}; Instagram=@{} }
 foreach ($v in $viewCatalog.cover_views) {
-    Assert-True (@($viewCatalog.cover_gestures | Where-Object { $v.id -in $_.views -and -not $_.playful }).Count -ge 1) "Too few gestures for view $($v.id)"
+    Assert-True (@($viewCatalog.cover_gestures | Where-Object { $v.id -in $_.views -and -not $_.playful -and $null -eq $_.platforms }).Count -ge 1) "Too few gestures for view $($v.id)"
 }
 $sinceGesture = @{ TikTok=$null; Instagram=$null }; $gestureCoverage = @{}; $gestureCount = 0
 $markCoverage = @{}; $generationCount = @{}; $ageCoverage = @{}; $topicCoverage = @{}; $previousGeneration = @{}
@@ -117,6 +117,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
             $gestureEntry = $viewCatalog.cover_gestures | Where-Object { $_.id -eq $person.cover_gesture.id }
             Assert-True ($person.cover_view.id -in $gestureEntry.views -and [bool]$person.cover_gesture.direction) 'Gesture does not fit the view'
             Assert-True (-not ($gestureEntry.playful -and $person.emotion -eq '高')) 'Playful gesture on a heavy day'
+            Assert-True ($pf -eq 'TikTok' -or $person.cover_gesture.id -ne 1) 'Pen on the nose is TikTok only'
             Assert-True ($sinceGesture[$pf] -ne 0) "Gesture twice in a row: $pf"
             $sinceGesture[$pf] = 0; $gestureCount++; $gestureCoverage[[string]$person.cover_gesture.id] = $true
         } else {

@@ -669,6 +669,7 @@ if ((Get-Random -Minimum 1 -Maximum 4) -eq 1) { $emotions[1] = '低' }   # 1/3�
 $emotions = @($emotions | Sort-Object { Get-Random })
 
 # --- なにげない動作（鼻にペンをのせる など）。たまに入れる: 直前の回に入れたら休み、4回続けて無ければ必ず入れる ---
+# platforms のある動作は、その媒体だけで使う（鼻にペンをのせるのはTikTokだけ。2026-12-27 本人指定）。
 # 表紙の向きに合う動作だけから引く。気持ちの重い回（感情強度が高）に、ふざけて見える動作は出さない
 $coverGestures = @($null, $null)
 for ($i = 0; $i -lt 2; $i++) {
@@ -676,7 +677,7 @@ for ($i = 0; $i -lt 2; $i++) {
     $neverUsed = $gestureLastUsed.Count -eq 0 -and $gap -gt 0
     if (-not ($neverUsed -or $gap -ge 4 -or ($gap -ge 1 -and (Get-Random -Minimum 1 -Maximum 4) -eq 1))) { continue }
     $used = @($coverGestures | Where-Object { $_ } | ForEach-Object { $_.id })
-    $gesturePool = @($views.cover_gestures | Where-Object { $coverViews[$i].id -in $_.views -and $_.id -notin $used -and -not ($_.playful -and $emotions[$i] -eq '高') })
+    $gesturePool = @($views.cover_gestures | Where-Object { $coverViews[$i].id -in $_.views -and $_.id -notin $used -and ($null -eq $_.platforms -or $platforms[$i] -in $_.platforms) -and -not ($_.playful -and $emotions[$i] -eq '高') })
     $gestureId = Select-FreshByMap @($gesturePool | ForEach-Object { $_.id }) $gestureLastUsed
     $chosen = $views.cover_gestures | Where-Object { $_.id -eq $gestureId }
     $coverGestures[$i] = [ordered]@{ id = $chosen.id; name = $chosen.name; direction = $chosen.direction }
