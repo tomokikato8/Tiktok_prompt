@@ -76,7 +76,7 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
     $people = @($sample.profiles)
     Assert-True ($sample.schema_version -eq 6 -and $people.Count -eq 2) 'Schema or profile count mismatch'
     Assert-True (@($people | Where-Object group -eq 'A').Count -le 1) 'Too many A'
-    Assert-True (@($people | Where-Object group -eq 'B').Count -ge 1) 'B is missing'
+    Assert-True (@($people | Where-Object { $_.group -in @('B','E') }).Count -ge 1) 'B or E is missing'
     Assert-True (@($people | Where-Object group -eq 'D').Count -le 1) 'Too many D'
     Assert-True (-not ($previousPlay -and $sample.play_included)) 'Consecutive D'
     $pair = (($people.work | Sort-Object) -join ',')
@@ -161,9 +161,9 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         $pencilCoverage[[string]$person.mechanical_pencil] = $true
         if ($person.concern_key -like 'moments:*') {
             switch ($person.moment_kind) {
-                '発見' { Assert-True ($person.work -eq 7) 'Observation must not invent a strength' }
-                '笑い' { Assert-True ($person.work -in @(4,5)) 'Incompatible work for funny moment' }
-                '温かい' { Assert-True ($person.work -in @(4,5)) 'Incompatible work for warm moment' }
+                '発見' { Assert-True ($person.work -in @(7,15)) 'Observation must not invent a strength' }
+                '笑い' { Assert-True ($person.work -in @(4,5,15)) 'Incompatible work for funny moment' }
+                '温かい' { Assert-True ($person.work -in @(4,5,15)) 'Incompatible work for warm moment' }
                 '無' { Assert-True ($person.work -in @(11,12,13)) 'Incompatible work for neutral moment' }
                 default { throw 'Unknown moment tag' }
             }
@@ -175,7 +175,10 @@ for ($runIndex = 0; $runIndex -lt $Runs; $runIndex++) {
         }
         if ($person.group -eq 'D') {
             Assert-True ($person.note_pages -in @(3,4) -and $person.moment_kind -eq '無') 'Invalid D pages or topic'
+        } elseif ($person.work -eq 15) {
+            Assert-True ($person.group -eq 'E' -and $person.note_pages -in @(3,4) -and $person.post_type -eq '今日の日記' -and $null -eq $person.intro) 'Invalid plain diary'
         } else { Assert-True ($person.note_pages -in @(2,3)) 'Invalid normal page count' }
+        Assert-True (($person.work -eq 15) -eq ($person.post_type -eq '今日の日記')) 'Post type does not match the plain diary'
         $allFamilies[$person.topic_family] = $true
         $workCoverage[[string]$person.work] = $true
     }
@@ -291,4 +294,6 @@ foreach ($id in 1..9) { $lastUsed['test:' + $id] = $id }
 for ($iteration = 0; $iteration -lt 50; $iteration++) {
     Assert-True ((Select-Fresh @(1..9) 'test:') -in @(1,2,3)) 'Freshness priority regressed'
 }
+# Asterismのカードにある7つは、必ず回ってくる
+foreach ($card in @(1,2,3,4,5,15,16)) { Assert-True ($workCoverage.ContainsKey([string]$card)) "Asterism card never drawn: $card" }
 Write-Output "PASS: $Runs sequential draws; D=$playCount; intros=$($introIds.Count)/$($introCatalog.Count); families=$($allFamilies.Count); topics=$($topicCoverage.Count); generations=$((@($generationCount.Keys | Sort-Object | ForEach-Object { $_ + $generationCount[$_] })) -join '/'); works=$($workCoverage.Count); pencils=$($pencilCoverage.Count); marks=$($markCoverage.Count); gestures=$gestureCount/$(2 * $Runs); weighted fresh picks=$freshPicks/1000. Fixtures: $testDir"

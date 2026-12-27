@@ -91,6 +91,7 @@ foreach ($record in @($history | Select-Object -Last 3)) {
 }
 foreach ($record in @($history | Select-Object -Last 8)) { $recentConcerns += @($record.concerns) }
 if ($history.Count -gt 0) { $lastWorks = @($history[-1].works) }
+$lastTwoWorks = @($history | Select-Object -Last 2 | ForEach-Object { $_.works })
 $recentWorks = @($recentWorks | Sort-Object -Unique)
 
 # One semantic family per topic. Derive counts from old concerns history too.
@@ -238,22 +239,23 @@ function Draw-TwoDistinctValues($pool) {
     return @($pool | Sort-Object { Get-Random } | Select-Object -First 2)
 }
 $WORK_NAME = @{
-    1='考えと少し距離をとる'; 2='自分への友達ことば'; 3='まとまらないまま書く'
-    4='今日のよかった三つ';   5='いい瞬間をもう一回'; 6='大事にしたいもの探し'
+    # 1〜5・15・16の名前は、Asterismのワークのカードにそろえる（本人指定・2026-12-27）
+    1='思考のクセに気づく'; 2='自分にやさしくする'; 3='モヤモヤを整理する'
+    4='よかったことを拾う'; 5='心地よさを味わう'; 15='今日の日記'; 16='過去から拾う'; 6='大事にしたいもの探し'
     7='好奇心のコンパス';     8='得意の種探し';       9='小さな目標と一週間企画'
     10='起きたこと、思ったこと、別の見方'
     11='今日はデコるだけ';    12='すきなものを並べる'; 13='線を引くだけ'
     14='許すかどうかは後で決める'
 }
-# 群: A=内省・悩み(最大1人) B=明るい(最低1人) C=方向 D=余白(前回なしの場合1/3・1人まで)
+# 群: A=内省・悩み(最大1人) B=明るい(Eと合わせて最低1人) C=方向 E=ただの日記 D=余白(前回なしの場合1/3・1人まで)
 # 悩みのカテゴリ -> 番号範囲と候補ワーク（concern_work_map.md）
 $CONCERN_CAT = @(
     @{ name='学業・勉強';           lo=1;  hi=10; works=@(9,2,1,7,4) }
-    @{ name='進路・将来';           lo=11; hi=20; works=@(6,7,8,10) }
+    @{ name='進路・将来';           lo=11; hi=20; works=@(6,7,8,10,16) }
     @{ name='友人・恋愛・SNS';      lo=21; hi=30; works=@(10,1,3,2,5) }
     @{ name='家族・家庭';           lo=31; hi=38; works=@(3,10,1,6) }
     @{ name='学校・先生・部活動';   lo=39; hi=45; works=@(2,5,10,9,3) }
-    @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,9,6,5) }
+    @{ name='自分自身・生活リズム'; lo=46; hi=50; works=@(4,8,9,6,5,15,16) }
     @{ name='高校1年テーマ';       lo=51; hi=60; grade=1 }
     @{ name='高校2年テーマ';       lo=61; hi=70; grade=2 }
     @{ name='高校3年テーマ';       lo=71; hi=80; grade=3 }
@@ -261,13 +263,13 @@ $CONCERN_CAT = @(
     # 101〜150は大人用（adult_catalog.md）、151〜190は大学生と20代用（young_catalog.md）
     @{ name='社会人・仕事';         lo=101; hi=110; works=@(2,10,9,1,5) }
     @{ name='社会人・人との距離';   lo=111; hi=116; works=@(10,1,3,2,5) }
-    @{ name='社会人・暮らしとお金'; lo=117; hi=120; works=@(4,9,2,6) }
-    @{ name='社会人・自分のこと';   lo=121; hi=125; works=@(4,8,9,6,7) }
+    @{ name='社会人・暮らしとお金'; lo=117; hi=120; works=@(4,9,2,6,15) }
+    @{ name='社会人・自分のこと';   lo=121; hi=125; works=@(4,8,9,6,7,15,16) }
     @{ name='50代・仕事';       lo=126; hi=132; works=@(2,10,1,8,6) }
-    @{ name='50代・夫婦と子ども'; lo=133; hi=139; works=@(3,10,1,6,4,5) }
-    @{ name='50代・親と実家';   lo=140; hi=143; works=@(3,2,6,5) }
-    @{ name='50代・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1) }
-    @{ name='50代・これから';   lo=148; hi=150; works=@(6,7,8) }
+    @{ name='50代・夫婦と子ども'; lo=133; hi=139; works=@(3,10,1,6,4,5,16) }
+    @{ name='50代・親と実家';   lo=140; hi=143; works=@(3,2,6,5,16) }
+    @{ name='50代・体と暮らし'; lo=144; hi=147; works=@(4,9,2,1,15) }
+    @{ name='50代・これから';   lo=148; hi=150; works=@(6,7,8,16) }
     @{ name='大学生・授業';           lo=151; hi=155 }
     @{ name='大学生・友達とサークル'; lo=156; hi=160 }
     @{ name='大学生・暮らしとバイト'; lo=161; hi=165 }
@@ -280,28 +282,31 @@ $CONCERN_CAT = @(
     @{ name='くだらない・笑えた出来事'; lo=1; hi=50; works=@(4,5,7,11,12,13); source='moments' }
 )
 # 相手の言動で傷ついた題材だけに許しのワーク(14)を足す。いじめ・暴力・家庭内の加害は題材にない前提。
-$TOPIC_EXTRA_WORK = @{ 24=@(14); 32=@(14); 45=@(14) }
+$TOPIC_EXTRA_WORK = @{ 24=@(14); 32=@(14); 45=@(14)
+    # 昔の友達、長く続けた仕事など、時期を思い出しやすい題材には「過去から拾う」(16)を足す
+    110=@(16); 112=@(16); 115=@(16); 131=@(16); 132=@(16) }
 # 学年専用の題材と、大学生・20代の題材は、内容ごとに相性のよいワークを定義する。題材を引いた後にこの表を使う。
 $TOPIC_WORK = @{
     51=@(1,2,3,10); 52=@(1,2,3,10); 53=@(1,4,10);   54=@(1,2,9,10); 55=@(4,5,9)
     56=@(2,9,10);   57=@(3,5,10);   58=@(2,3,6,10); 59=@(2,3,5,10); 60=@(1,2,3,10)
-    61=@(1,2,3,10); 62=@(3,5,10);   63=@(6,7,8,10); 64=@(2,6,7,8,9); 65=@(2,8,9)
-    66=@(2,3,6,9,10); 67=@(1,3,10); 68=@(3,5,6);    69=@(5,6,7,9,10); 70=@(1,2,3,8)
-    71=@(1,2,6,9,10); 72=@(2,6,7,10); 73=@(1,2,4,5,10); 74=@(1,3,6,10); 75=@(3,6,9,10)
-    76=@(1,3,6,9,10); 77=@(4,5,6,7,8,9); 78=@(2,3,5,6,10); 79=@(1,3,4,10); 80=@(4,5,6)
+    61=@(1,2,3,10); 62=@(3,5,10);   63=@(6,7,8,10,16); 64=@(2,6,7,8,9,16); 65=@(2,8,9)
+    66=@(2,3,6,9,10); 67=@(1,3,10); 68=@(3,5,6,15);    69=@(5,6,7,9,10); 70=@(1,2,3,8)
+    71=@(1,2,6,9,10,16); 72=@(2,6,7,10); 73=@(1,2,4,5,10); 74=@(1,3,6,10,16); 75=@(3,6,9,10)
+    76=@(1,3,6,9,10); 77=@(4,5,6,7,8,9,15,16); 78=@(2,3,5,6,10); 79=@(1,3,4,10); 80=@(4,5,6,16)
     151=@(10,9,7,2); 152=@(2,9,4);  153=@(2,9,1);   154=@(10,3,1);  155=@(7,5,4)
-    156=@(3,1,2,4); 157=@(3,6,10);  158=@(1,10,4);  159=@(3,5,6);   160=@(3,6,2,9)
-    161=@(9,4,2);   162=@(3,10,5);  163=@(9,2,6);   164=@(10,1,2);  165=@(9,6,4)
-    166=@(1,6,3);   167=@(8,2,7);   168=@(1,2,6,8); 169=@(6,7,8);   170=@(4,6,7,8,5)
-    171=@(2,10,9);  172=@(3,9,2);   173=@(2,9,10);  174=@(1,10,8,2); 175=@(10,1); 176=@(4,8,3)
-    177=@(1,6,3,5); 178=@(3,10,5);  179=@(3,10,2);  180=@(5,9,4);   181=@(4,3,6)
-    182=@(4,9,6);   183=@(7,9,6);   184=@(4,2,9);   185=@(4,5,9);   186=@(9,7,3)
-    187=@(6,1,7);   188=@(7,8,6,5); 189=@(6,1,3,8); 190=@(7,6,4)
+    156=@(3,1,2,4); 157=@(3,6,10);  158=@(1,10,4);  159=@(3,5,6,16);   160=@(3,6,2,9)
+    161=@(9,4,2,15);   162=@(3,10,5);  163=@(9,2,6);   164=@(10,1,2);  165=@(9,6,4,15)
+    166=@(1,6,3);   167=@(8,2,7,16);   168=@(1,2,6,8); 169=@(6,7,8,16);   170=@(4,6,7,8,5,15,16)
+    171=@(2,10,9);  172=@(3,9,2);   173=@(2,9,10);  174=@(1,10,8,2,16); 175=@(10,1); 176=@(4,8,3,16)
+    177=@(1,6,3,5); 178=@(3,10,5,16);  179=@(3,10,2);  180=@(5,9,4);   181=@(4,3,6)
+    182=@(4,9,6,15);   183=@(7,9,6,15);   184=@(4,2,9,15);   185=@(4,5,9,15);   186=@(9,7,3,15)
+    187=@(6,1,7,16);   188=@(7,8,6,5,16); 189=@(6,1,3,8,16); 190=@(7,6,4,16)
 }
 $GROUP = @{
     1='A'; 2='A'; 3='A'; 10='A'; 14='A'
     4='B'; 5='B'; 7='B'; 8='B'; 9='B'
-    6='C'
+    6='C'; 16='C'
+    15='E'
     11='D'; 12='D'; 13='D'
 }
 
@@ -349,9 +354,9 @@ function Get-ConcernMeta($id) {
 function Get-CompatibleWorks($source, $id) {
     if ($source -eq 'everyday_moments_50.md') {
         switch ($MOMENT_KIND[$id]) {
-            '発見'   { return @(7) } # 観察だけで本人の得意・強みを創作しない
-            '笑い'   { return @(4,5) }
-            '温かい' { return @(4,5) }
+            '発見'   { return @(7,15) } # 観察だけで本人の得意・強みを創作しない
+            '笑い'   { return @(4,5,15) }
+            '温かい' { return @(4,5,15) }
             '無'     { return @(11,12,13) }
         }
     }
@@ -435,8 +440,13 @@ function Draw-Distinct($max, $count) {
 
 # --- 投稿タイプ → 学年 → 題材 → 相性のよいワーク → 手帳デザイン ---
 $deep   = @(1,2,3,10,14)
-$bright = @(4,5,7,8,9)
-$other  = @(6)
+$bright = @(4,5,7,8,9,15)
+$other  = @(6,16)
+# Asterismのカードにある7つ。合うものがあれば、3回に2回はこの中から選ぶ
+$cards  = @(1,2,3,4,5,15,16)
+# 7つのうち、直近8回に一度も出ていないもの。あれば先に出す
+$recentEight = @($history | Select-Object -Last 8 | ForEach-Object { $_.works })
+$dueCards = @($cards | Where-Object { $_ -notin $recentEight })
 $play   = @(11,12,13)
 
 # 紹介回は媒体ごとに4日に1度。通常回を3日ぶん作ったら、次の日を紹介回にする。
@@ -535,16 +545,23 @@ $works = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @
 $drawOk = $false
 for ($try = 0; $try -lt 400; $try++) {
     $cand = @(); $concerns = @(); $catNames = @(); $sources = @(); $momentKinds = @(); $topicKeys = @(); $intros = @($null, $null)
+    # しばらく出ていないワークがあれば、通常回の1人に、そのワークに合う題材だけを引かせる
+    $duePerson = -1; $dueWork = 0
+    $duePeople = @(0,1 | Where-Object { $contentModes[$_] -eq 'story' -and $postTypes[$_] -eq 'セルフワーク' })
+    $duePool = @($dueCards | Where-Object { -not $usePlay -or $_ -in $bright })
+    if ($try -lt 10 -and $duePool.Count -gt 0 -and $duePeople.Count -gt 0) { $duePerson = Get-Random -InputObject $duePeople; $dueWork = Get-Random -InputObject $duePool }
     for ($k = 0; $k -lt 2; $k++) {
         $requireBright = $usePlay -and $postTypes[$k] -eq 'セルフワーク'
         $onlyWorks = @()
         if ($contentModes[$k] -eq 'journaling_intro') {
             $intros[$k] = Select-Intro $platforms[$k] @($intros | Where-Object { $_ } | ForEach-Object { $_.id }) ($try -ge 60)
             $onlyWorks = @($intros[$k].works)
-        }
+        } elseif ($k -eq $duePerson) { $onlyWorks = @($dueWork) }
         $topic = Draw-Topic $postTypes[$k] $grades[$k] $topicKeys $requireBright $generations[$k] $onlyWorks
         $availableWorks = @($topic.compatible_works | Where-Object { $_ -notin $cand -and ($onlyWorks.Count -eq 0 -or $_ -in $onlyWorks) })
         if ($availableWorks.Count -eq 0) { break }
+        $cardWorks = @($availableWorks | Where-Object { $_ -in $cards })
+        if ($cardWorks.Count -gt 0 -and (Get-Random -Minimum 1 -Maximum 4) -le 2) { $availableWorks = $cardWorks }
         $w = Select-FreshByMap $availableWorks $workLastUsed
         $cand += $w
         $concerns += $topic.id
@@ -558,6 +575,8 @@ for ($try = 0; $try -lt 400; $try++) {
     if (@($cand | Where-Object { $_ -in $deep }).Count -gt 1) { continue }
     if (@($cand | Where-Object { $_ -in $bright }).Count -lt 1) { continue }
     if ($catNames[0] -eq $catNames[1] -and $catNames[0] -ne 'くだらない・笑えた出来事') { continue }
+    # 直近2回に出たワークはなるべく避ける。避けきれないときは、条件をゆるめて選ぶ
+    if ($try -lt 40 -and @($cand | Where-Object { $_ -in $lastTwoWorks }).Count -gt 0) { continue }
     # 直近3回と同じ2系統の組み合わせは使わない
     $key = (($cand | Sort-Object) -join ',')
     if ($key -in $recentSets) { continue }
@@ -654,8 +673,8 @@ function Get-NotePages($mbti, $emo, $grp) {
         else { $n = [Math]::Min(3, $n + 1) }
     }
     if ($emo -eq '低')    { $n = [Math]::Max(2, $n - 1) }
-    # D群には説明ページがないため、本人ノートを1枚足してプロンプト総数を3-4本に保つ。
-    if ($grp -eq 'D')     { $n = $n + 1 }
+    # D群とE群（今日の日記）には説明ページがないため、本人ノートを1枚足してプロンプト総数を3-4本に保つ。
+    if ($grp -in @('D','E')) { $n = $n + 1 }
     return $n
 }
 $rules    = @(1..2 | ForEach-Object { Get-Random -Minimum 1 -Maximum 6 })
@@ -691,7 +710,7 @@ for ($i = 0; $i -lt 2; $i++) {
         person       = $i + 1
         platform     = $platforms[$i]
         generation   = $generations[$i]
-        post_type    = $postTypes[$i]
+        post_type    = $(if ($works[$i] -eq 15) { '今日の日記' } else { $postTypes[$i] })
         content_mode = $contentModes[$i]
         intro        = $introOut[$i]
         grade        = $g
