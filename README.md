@@ -8,13 +8,16 @@
 
 ## 使い方
 
-`daily_prompt.md` をスケジュール実行またはClaude Codeへ渡す。中で以下を参照する。
+Museで作るときは「MUSE.mdを読んで、今日の分を作って」と頼む。このページの人物・手帳の構図の決まりは、Museで作る回には使わない。
+
+Museを使わないときは、`daily_prompt.md` をスケジュール実行またはClaude Codeへ渡す。中で以下を参照する。
 
 ## ファイル
 
 | ファイル | 役割 |
 |---|---|
-| `MUSE.md` | MuseがTikTok用・Instagram用を作るときの入口 |
+| `MUSE.md` | MuseがTikTok用・Instagram用を作るときの手順のすべて（紹介回だけ `daily_prompt.md` も使う） |
+| `check_repeat.py` | 投稿文に、最近の10本でくり返した言い回しが残っていないかを調べる |
 | `journaling_intros.json` | 4日に1度の紹介回の材料（研究10・やり方10） |
 | `caption_samples.md` | 本人が確認した文章の見本3本 |
 | `daily_prompt.md` | 日次手順。おおもとのプロンプト。これを起点にする |
